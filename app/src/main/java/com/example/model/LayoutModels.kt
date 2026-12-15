@@ -1,0 +1,446 @@
+package com.example.model
+
+import androidx.compose.ui.graphics.Color
+import java.util.UUID
+
+enum class WallSide(val label: String) {
+  FRONT("Front (Bottom)"),
+  BACK("Back (Top)"),
+  LEFT("Left"),
+  RIGHT("Right"),
+}
+
+enum class DoorSwingType(val label: String) {
+  ROLL_UP("Roll-Up Shutter"),
+  SLIDING("Sliding"),
+  INWARD_LEFT("Inward Swing L"),
+  INWARD_RIGHT("Inward Swing R"),
+  OUTWARD_LEFT("Outward Swing L"),
+  OUTWARD_RIGHT("Outward Swing R"),
+}
+
+enum class ClearanceMode(val label: String) {
+  SELECTED("Selected"),
+  ALL_GAPS("All"),
+  OFF("Off"),
+}
+
+enum class ViewMode(val label: String) {
+  PLAN_2D("2D"),
+  VIEW_3D("3D"),
+  SPLIT("Split"),
+}
+
+enum class CameraPreset(val label: String) {
+  ISOMETRIC("Isometric"),
+  TOP_DOWN("Top-Down"),
+  EYE_LEVEL("Eye-Level"),
+  FRONT_ENTRANCE("Entrance"),
+}
+
+enum class AppScreen {
+  WELCOME,
+  DASHBOARD,
+  EDITOR,
+}
+
+enum class ProjectCategory(
+  val label: String,
+  val defaultRoom: RoomConfig,
+  val defaultShutter: ShutterConfig,
+) {
+  SHOP(
+    label = "Shop",
+    defaultRoom = RoomConfig(widthIn = 75, lengthIn = 104, wallHeightIn = 96),
+    defaultShutter = ShutterConfig(WallSide.FRONT, 18, 36, 84, DoorSwingType.ROLL_UP),
+  ),
+  ROOM(
+    label = "Room",
+    defaultRoom = RoomConfig(widthIn = 120, lengthIn = 144, wallHeightIn = 102),
+    defaultShutter = ShutterConfig(WallSide.FRONT, 42, 36, 84, DoorSwingType.INWARD_LEFT),
+  ),
+  HOUSE(
+    label = "House",
+    defaultRoom = RoomConfig(widthIn = 240, lengthIn = 300, wallHeightIn = 108),
+    defaultShutter = ShutterConfig(WallSide.FRONT, 96, 42, 84, DoorSwingType.INWARD_RIGHT),
+  ),
+  OFFICE(
+    label = "Office",
+    defaultRoom = RoomConfig(widthIn = 144, lengthIn = 168, wallHeightIn = 102),
+    defaultShutter = ShutterConfig(WallSide.FRONT, 54, 36, 84, DoorSwingType.SLIDING),
+  ),
+  KITCHEN(
+    label = "Kitchen",
+    defaultRoom = RoomConfig(widthIn = 108, lengthIn = 132, wallHeightIn = 96),
+    defaultShutter = ShutterConfig(WallSide.FRONT, 36, 36, 84, DoorSwingType.SLIDING),
+  ),
+}
+
+data class LayoutProject(
+  val id: String = UUID.randomUUID().toString(),
+  val name: String,
+  val category: ProjectCategory = ProjectCategory.ROOM,
+  val room: RoomConfig = category.defaultRoom,
+  val shutter: ShutterConfig = category.defaultShutter,
+  val objects: List<LayoutObject> = emptyList(),
+  val updatedAtMillis: Long = System.currentTimeMillis(),
+)
+
+data class BackupSnapshotMeta(
+  val id: String,
+  val label: String,
+  val timestampMillis: Long,
+  val encrypted: Boolean,
+  val projectCount: Int,
+  val sizeBytes: Long,
+)
+
+data class RoomConfig(
+  val widthIn: Int = 75,      // Default 6 ft 3 in
+  val lengthIn: Int = 104,    // Default 8 ft 8 in
+  val wallHeightIn: Int = 96, // 8 ft ceiling
+)
+
+data class ShutterConfig(
+  val wall: WallSide = WallSide.FRONT,
+  val offsetIn: Int = 18,
+  val widthIn: Int = 36,
+  val heightIn: Int = 84,
+  val swingType: DoorSwingType = DoorSwingType.ROLL_UP,
+)
+
+data class LayoutObject(
+  val id: String = UUID.randomUUID().toString(),
+  val name: String,
+  val widthIn: Int,
+  val depthIn: Int,
+  val heightIn: Int,
+  val elevationIn: Int,
+  val xIn: Int,
+  val yIn: Int,
+  val rotation: Int = 0, // 0, 90, 180, 270
+  val color: String,
+  val category: String,
+) {
+  val effectiveWidthIn: Int
+    get() = if ((rotation % 180 + 180) % 180 == 90) depthIn else widthIn
+
+  val effectiveDepthIn: Int
+    get() = if ((rotation % 180 + 180) % 180 == 90) widthIn else depthIn
+
+  val rightIn: Int
+    get() = xIn + effectiveWidthIn
+
+  val bottomIn: Int
+    get() = yIn + effectiveDepthIn
+
+  val topZIn: Int
+    get() = elevationIn + heightIn
+}
+
+data class ObjectPreset(
+  val id: String,
+  val name: String,
+  val widthIn: Int,
+  val depthIn: Int,
+  val heightIn: Int,
+  val elevationIn: Int,
+  val color: String,
+  val category: String,
+  val isCustom: Boolean = false,
+)
+
+data class ClearanceGap(
+  val direction: Direction,
+  val distanceIn: Int,
+  val startX: Float,
+  val startY: Float,
+  val endX: Float,
+  val endY: Float,
+  val targetLabel: String,
+)
+
+enum class Direction(val shortLabel: String) {
+  LEFT("Left"),
+  RIGHT("Right"),
+  TOP("Top"),
+  BOTTOM("Bottom"),
+}
+
+enum class MeasurementUnit(val shortLabel: String, val fullLabel: String) {
+  FT_IN("ft/in", "Feet & Inches (ft'in\")"),
+  INCHES("in", "Inches (in)"),
+  CM("cm", "Centimeters (cm)"),
+  METERS("m", "Meters (m)"),
+}
+
+data class PairwiseGap(
+  val idA: String,
+  val idB: String,
+  val nameA: String,
+  val nameB: String,
+  val gapIn: Float,
+  val dxIn: Int,
+  val dyIn: Int,
+  val startX: Float,
+  val startY: Float,
+  val endX: Float,
+  val endY: Float,
+  val isOverlapping: Boolean,
+)
+
+data class ObjectClearances(
+  val objectId: String,
+  val left: ClearanceGap,
+  val right: ClearanceGap,
+  val top: ClearanceGap,
+  val bottom: ClearanceGap,
+  val hasOverlap: Boolean,
+) {
+  val all: List<ClearanceGap>
+    get() = listOf(left, right, top, bottom)
+}
+
+data class PlanCraftState(
+  val currentScreen: AppScreen = AppScreen.WELCOME,
+  val hasCompletedWelcome: Boolean = false,
+  val projects: List<LayoutProject> = DefaultData.starterProjects(),
+  val activeProjectId: String = "proj_starter_shop",
+  val room: RoomConfig = RoomConfig(),
+  val shutter: ShutterConfig = ShutterConfig(),
+  val objects: List<LayoutObject> = DefaultData.starterObjects(),
+  val customPresets: List<ObjectPreset> = emptyList(),
+  val selectedObjectId: String? = null,
+  val isSpaceViewActive: Boolean = false,
+  val spaceSelectedIds: Set<String> = emptySet(),
+  val measurementUnit: MeasurementUnit = MeasurementUnit.FT_IN,
+  val viewMode: ViewMode = ViewMode.PLAN_2D,
+  val clearanceMode: ClearanceMode = ClearanceMode.SELECTED,
+  val snap1Inch: Boolean = true,
+  val isDarkTheme: Boolean = false,
+  val hasInteracted: Boolean = false,
+  val canUndo: Boolean = false,
+  val canRedo: Boolean = false,
+  val cameraPreset: CameraPreset = CameraPreset.ISOMETRIC,
+  val cameraPresetTrigger: Int = 0,
+  val statusMessage: String? = null,
+) {
+  val activeProject: LayoutProject?
+    get() = projects.find { it.id == activeProjectId } ?: projects.firstOrNull()
+}
+
+object UnitFormat {
+  fun inchesToFeetAndInches(totalInches: Int): Pair<Int, Int> {
+    val clamped = totalInches.coerceAtLeast(0)
+    return clamped / 12 to clamped % 12
+  }
+
+  fun feetAndInchesToTotal(feet: Int, inches: Int): Int {
+    return (feet.coerceAtLeast(0) * 12) + inches.coerceIn(0, 11)
+  }
+
+  fun formatFtInCompact(totalInches: Int): String {
+    val (ft, rem) = inchesToFeetAndInches(totalInches)
+    return "${ft}'${rem}\""
+  }
+
+  fun formatFtInSpaced(totalInches: Int): String {
+    val (ft, rem) = inchesToFeetAndInches(totalInches)
+    return "$ft ft $rem in"
+  }
+
+  fun formatDimension(inches: Int, unit: MeasurementUnit): String {
+    val clamped = inches.coerceAtLeast(0)
+    return when (unit) {
+      MeasurementUnit.FT_IN -> formatFtInCompact(clamped)
+      MeasurementUnit.INCHES -> "$clamped\""
+      MeasurementUnit.CM -> "${kotlin.math.round(clamped * 2.54f).toInt()} cm"
+      MeasurementUnit.METERS -> String.format("%.2f m", clamped * 0.0254f)
+    }
+  }
+
+  fun formatClearance(inches: Int, unit: MeasurementUnit = MeasurementUnit.FT_IN): String {
+    val clamped = inches.coerceAtLeast(0)
+    return when (unit) {
+      MeasurementUnit.FT_IN -> "$clamped\" (${formatFtInCompact(clamped)})"
+      MeasurementUnit.INCHES -> "$clamped\""
+      MeasurementUnit.CM -> "${String.format("%.1f", clamped * 2.54f).removeSuffix(".0")} cm"
+      MeasurementUnit.METERS -> String.format("%.2f m", clamped * 0.0254f)
+    }
+  }
+
+  fun formatClearanceCompact(inches: Float, unit: MeasurementUnit): String {
+    val clamped = inches.coerceAtLeast(0f)
+    val roundedIn = kotlin.math.round(clamped).toInt()
+    return when (unit) {
+      MeasurementUnit.FT_IN -> {
+        if (kotlin.math.abs(clamped - roundedIn) < 0.1f) "$roundedIn\" (${formatFtInCompact(roundedIn)})"
+        else "${String.format("%.1f", clamped)}\""
+      }
+      MeasurementUnit.INCHES -> {
+        if (kotlin.math.abs(clamped - roundedIn) < 0.1f) "$roundedIn\""
+        else "${String.format("%.1f", clamped)}\""
+      }
+      MeasurementUnit.CM -> "${String.format("%.1f", clamped * 2.54f).removeSuffix(".0")} cm"
+      MeasurementUnit.METERS -> String.format("%.2f m", clamped * 0.0254f)
+    }
+  }
+
+  fun formatObjectSizeTag(wIn: Int, dIn: Int, unit: MeasurementUnit): String {
+    return when (unit) {
+      MeasurementUnit.FT_IN, MeasurementUnit.INCHES -> "${wIn}\"×${dIn}\""
+      MeasurementUnit.CM -> "${kotlin.math.round(wIn * 2.54f).toInt()}×${kotlin.math.round(dIn * 2.54f).toInt()}cm"
+      MeasurementUnit.METERS -> "${String.format("%.2f", wIn * 0.0254f)}×${String.format("%.2f", dIn * 0.0254f)}m"
+    }
+  }
+
+  fun formatRoomSizeBadge(wIn: Int, lIn: Int, unit: MeasurementUnit): String {
+    return "${formatDimension(wIn, unit)} × ${formatDimension(lIn, unit)}"
+  }
+
+  fun parseHexColor(hex: String, fallback: Color = Color(0xFF3B82F6)): Color {
+    return try {
+      val clean = hex.removePrefix("#")
+      val value = clean.toLong(16)
+      when (clean.length) {
+        6 -> Color((0xFF000000L or value).toInt())
+        8 -> Color(value.toInt())
+        else -> fallback
+      }
+    } catch (_: Exception) {
+      fallback
+    }
+  }
+}
+
+object DefaultData {
+  val swatchPalette =
+    listOf(
+      "#10A37F", // Emerald
+      "#2563EB", // Cobalt
+      "#D97706", // Amber
+      "#7C3AED", // Violet
+      "#DC2626", // Crimson
+      "#059669", // Jade
+      "#475569", // Slate
+      "#DB2777", // Rose
+      "#0284C7", // Sky
+      "#92400E", // Walnut
+    )
+
+  val builtInPresets =
+    listOf(
+      ObjectPreset("preset_table", "Table", 48, 24, 30, 0, "#10A37F", "Work"),
+      ObjectPreset("preset_desk", "Desk", 48, 24, 30, 0, "#2563EB", "Work"),
+      ObjectPreset("preset_almirah", "Almirah / Cabinet", 36, 18, 72, 0, "#92400E", "Storage"),
+      ObjectPreset("preset_wall_rack", "Wall Rack", 36, 12, 48, 24, "#7C3AED", "Display"),
+      ObjectPreset("preset_glass_counter", "Glass Counter", 48, 20, 36, 0, "#0284C7", "Display"),
+      ObjectPreset("preset_chair", "Chair / Stool", 18, 18, 32, 0, "#475569", "Seating"),
+      ObjectPreset("preset_fridge", "Fridge / Appliance", 24, 24, 66, 0, "#059669", "Appliance"),
+      ObjectPreset("preset_wall_shelf", "Wall Shelf / Loft", 48, 14, 14, 66, "#D97706", "Overhead"),
+      ObjectPreset("preset_pegboard", "Pegboard", 36, 4, 36, 36, "#DB2777", "Display"),
+    )
+
+  fun starterObjects(): List<LayoutObject> =
+    listOf(
+      LayoutObject(
+        id = "obj_starter_counter",
+        name = "Glass Counter",
+        widthIn = 46,
+        depthIn = 18,
+        heightIn = 36,
+        elevationIn = 0,
+        xIn = 4,
+        yIn = 42,
+        rotation = 0,
+        color = "#0284C7",
+        category = "Display",
+      ),
+      LayoutObject(
+        id = "obj_starter_almirah",
+        name = "Almirah / Cabinet",
+        widthIn = 36,
+        depthIn = 18,
+        heightIn = 72,
+        elevationIn = 0,
+        xIn = 36,
+        yIn = 3,
+        rotation = 0,
+        color = "#92400E",
+        category = "Storage",
+      ),
+      LayoutObject(
+        id = "obj_starter_shelf",
+        name = "Wall Shelf / Loft",
+        widthIn = 48,
+        depthIn = 12,
+        heightIn = 14,
+        elevationIn = 66,
+        xIn = 4,
+        yIn = 3,
+        rotation = 0,
+        color = "#D97706",
+        category = "Overhead",
+      ),
+    )
+
+  fun starterProjects(): List<LayoutProject> {
+    val now = 1765810000000L
+    return listOf(
+      LayoutProject(
+        id = "proj_starter_shop",
+        name = "Corner Retail Shop",
+        category = ProjectCategory.SHOP,
+        room = RoomConfig(widthIn = 75, lengthIn = 104, wallHeightIn = 96),
+        shutter = ShutterConfig(WallSide.FRONT, 18, 36, 84, DoorSwingType.ROLL_UP),
+        objects = starterObjects(),
+        updatedAtMillis = now,
+      ),
+      LayoutProject(
+        id = "proj_starter_room",
+        name = "Bedroom & Study Studio",
+        category = ProjectCategory.ROOM,
+        room = RoomConfig(widthIn = 120, lengthIn = 144, wallHeightIn = 102),
+        shutter = ShutterConfig(WallSide.FRONT, 42, 36, 84, DoorSwingType.INWARD_LEFT),
+        objects = listOf(
+          LayoutObject("room_bed", "Single Bed / Sofa", 74, 38, 22, 0, 6, 8, 0, "#10A37F", "Seating"),
+          LayoutObject("room_desk", "Study Desk", 48, 24, 30, 0, 68, 92, 0, "#2563EB", "Work"),
+          LayoutObject("room_chair", "Desk Chair", 18, 18, 32, 0, 82, 68, 0, "#475569", "Seating"),
+          LayoutObject("room_almirah", "Wardrobe Almirah", 36, 20, 76, 0, 80, 6, 0, "#92400E", "Storage"),
+          LayoutObject("room_shelf", "Floating Book Shelf", 42, 12, 14, 56, 6, 60, 90, "#D97706", "Overhead"),
+        ),
+        updatedAtMillis = now - 3_600_000L,
+      ),
+      LayoutProject(
+        id = "proj_starter_house",
+        name = "Family House Living Plan",
+        category = ProjectCategory.HOUSE,
+        room = RoomConfig(widthIn = 240, lengthIn = 300, wallHeightIn = 108),
+        shutter = ShutterConfig(WallSide.FRONT, 96, 42, 84, DoorSwingType.INWARD_RIGHT),
+        objects = listOf(
+          LayoutObject("house_sofa", "L-Lounge Seating", 84, 34, 32, 0, 14, 180, 0, "#2563EB", "Seating"),
+          LayoutObject("house_coffee", "Center Table", 44, 24, 18, 0, 34, 140, 0, "#D97706", "Work"),
+          LayoutObject("house_dining", "Dining Table", 72, 36, 30, 0, 148, 120, 0, "#10A37F", "Work"),
+          LayoutObject("house_fridge", "Refrigerator", 32, 30, 70, 0, 202, 10, 0, "#059669", "Appliance"),
+          LayoutObject("house_counter", "Kitchen Counter", 96, 24, 36, 0, 96, 8, 0, "#0284C7", "Display"),
+          LayoutObject("house_console", "Storage Credenza", 60, 18, 34, 0, 12, 22, 0, "#92400E", "Storage"),
+        ),
+        updatedAtMillis = now - 86_400_000L,
+      ),
+      LayoutProject(
+        id = "proj_starter_office",
+        name = "Compact Creator Office",
+        category = ProjectCategory.OFFICE,
+        room = RoomConfig(widthIn = 144, lengthIn = 168, wallHeightIn = 102),
+        shutter = ShutterConfig(WallSide.FRONT, 54, 36, 84, DoorSwingType.SLIDING),
+        objects = listOf(
+          LayoutObject("off_desk", "Workstation Desk", 60, 28, 30, 0, 42, 20, 0, "#2563EB", "Work"),
+          LayoutObject("off_chair", "Task Chair", 20, 20, 34, 0, 62, 54, 0, "#475569", "Seating"),
+          LayoutObject("off_rack", "Gear Rack", 48, 18, 66, 0, 6, 96, 0, "#7C3AED", "Display"),
+          LayoutObject("off_cab", "File Cabinet", 24, 20, 48, 0, 114, 20, 0, "#92400E", "Storage"),
+        ),
+        updatedAtMillis = now - 172_800_000L,
+      ),
+    )
+  }
+}

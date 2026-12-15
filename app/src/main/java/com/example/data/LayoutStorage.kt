@@ -1,0 +1,461 @@
+package com.example.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import com.example.domain.GeometryEngine
+import com.example.model.AiConfig
+import com.example.model.AiProviderType
+import com.example.model.AppScreen
+import com.example.model.BackupSnapshotMeta
+import com.example.model.ClearanceMode
+import com.example.model.DefaultData
+import com.example.model.DoorSwingType
+import com.example.model.LayoutObject
+import com.example.model.LayoutProject
+import com.example.model.MeasurementUnit
+import com.example.model.ObjectPreset
+import com.example.model.PlanCraftState
+import com.example.model.ProjectCategory
+import com.example.model.RoomConfig
+import com.example.model.ShutterConfig
+import com.example.model.ViewMode
+import com.example.model.WallSide
+import java.io.File
+import java.util.UUID
+import org.json.JSONArray
+import org.json.JSONObject
+
+class LayoutStorage(private val context: Context) {
+
+  private val prefs: SharedPreferences =
+    context.getSharedPreferences("plancraft_layout_storage", Context.MODE_PRIVATE)
+
+  private val snapshotDir: File by lazy {
+    File(context.filesDir, "backup_snapshots").apply { mkdirs() }
+  }
+
+  fun loadState(): PlanCraftState {
+    val raw = prefs.getString(KEY_STATE_JSON, null) ?: return PlanCraftState()
+    return runCatching { parseJson(raw) }.getOrElse { PlanCraftState() }
+  }
+
+  fun saveState(state: PlanCraftState) {
+    val json = serializeToJson(state, includeUiPrefs = true)
+    prefs.edit().putString(KEY_STATE_JSON, json).apply()
+  }
+
+  fun loadAiConfig(): AiConfig {
+    val userChosen = prefs.getBoolean(KEY_AI_USER_CHOSEN, false)
+    val provider =
+      runCatching {
+        AiProviderType.valueOf(
+          prefs.getString(KEY_AI_PROVIDER, AiProviderType.BUILTIN_FREE.name)
+            ?: AiProviderType.BUILTIN_FREE.name
+        )
+      }
+        .getOrDefault(AiProviderType.BUILTIN_FREE)
+    val baseUrl = prefs.getString(KEY_AI_BASE_URL, provider.defaultBaseUrl) ?: provider.defaultBaseUrl
+    val modelId = prefs.getString(KEY_AI_MODEL, provider.defaultModel) ?: provider.defaultModel
+    val apiKey = prefs.getString(KEY_AI_KEY, "") ?: ""
+    val loaded =
+      AiConfig(
+        providerType = provider,
+        baseUrl = baseUrl,
+        modelId = modelId,
+        customApiKey = apiKey,
+      )
+    return if (!userChosen && provider == AiProviderType.OPENROUTER_FREE && !loaded.hasUsableKey()) {
+      AiConfig()
+    } else {
+      loaded
+    }
+  }
+
+  fun saveAiConfig(config: AiConfig) {
+    prefs
+      .edit()
+      .putBoolean(KEY_AI_USER_CHOSEN, true)
+      .putString(KEY_AI_PROVIDER, config.providerType.name)
+      .putString(KEY_AI_BASE_URL, config.baseUrl)
+      .putString(KEY_AI_MODEL, config.modelId)
+      .putString(KEY_AI_KEY, config.customApiKey)
+      .apply()
+  }
+
+  fun loadEncryptionDefault(): Boolean = prefs.getBoolean(KEY_BACKUP_ENCRYPT_DEFAULT, true)
+
+  fun saveEncryptionDefault(enabled: Boolean) {
+    prefs.edit().putBoolean(KEY_BACKUP_ENCRYPT_DEFAULT, enabled).apply()
+  }
+
+  fun listSnapshots(): List<BackupSnapshotMeta> {
+    val files = snapshotDir.listFiles { f -> f.isFile && f.name.endsWith(".pcbak") } ?: return emptyList()
+    return files
+      .mapNotNull { file ->
+        runCatching {
+          val text = file.readText()
+          val inspection = BackupCrypto.inspectBackup(text)
+          val id = file.name.removeSuffix(".pcbak")
+          val label = prefs.getString("snap_label_$id", id) ?: id
+          BackupSnapshotMeta(
+            id = id,
+            label = label,
+            timestampMillis = inspection.createdAtMillis,
+            encrypted = inspection.isEncrypted,
+            projectCount = inspection.projectCount,
+            sizeBytes = file.length(),
+          )
+        }
+          .getOrNull()
+      }
+      .sortedByDescending { it.timestampMillis }
+  }
+
+  fun saveSnapshot(
+    label: String,
+    packedBackupText: String,
+  ): BackupSnapshotMeta {
+    val id = "snap_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(4)}"
+    val file = File(snapshotDir, "$id.pcbak")
+    file.writeText(packedBackupText)
+    prefs.edit().putString("snap_label_$id", label).apply()
+    val inspection = BackupCrypto.inspectBackup(packedBackupText)
+    return BackupSnapshotMeta(
+      id = id,
+      label = label,
+      timestampMillis = inspection.createdAtMillis,
+      encrypted = inspection.isEncrypted,
+      projectCount = inspection.projectCount,
+      sizeBytes = file.length(),
+    )
+  }
+
+  fun readSnapshotContent(snapshotId: String): String? {
+    val file = File(snapshotDir, "$snapshotId.pcbak")
+    return if (file.exists()) file.readText() else null
+  }
+
+  fun deleteSnapshot(snapshotId: String) {
+    File(snapshotDir, "$snapshotId.pcbak").delete()
+    prefs.edit().remove("snap_label_$snapshotId").apply()
+  }
+
+  fun serializeToJson(
+    state: PlanCraftState,
+    includeUiPrefs: Boolean = false,
+    includeAiNonSecret: Boolean = true,
+  ): String {
+    val root = JSONObject()
+    root.put("format", "plancraft-workspace-v2")
+    root.put("activeProjectId", state.activeProjectId)
+
+    // Ensure active project reflects live room/shutter/objects
+    val syncedProjects =
+      if (state.projects.any { it.id == state.activeProjectId }) {
+        state.projects.map { proj ->
+          if (proj.id == state.activeProjectId) {
+            proj.copy(room = state.room, shutter = state.shutter, objects = state.objects)
+          } else {
+            proj
+          }
+        }
+      } else {
+        state.projects
+      }
+
+    val projectsArr = JSONArray()
+    for (proj in syncedProjects) {
+      projectsArr.put(serializeProject(proj))
+    }
+    root.put("projects", projectsArr)
+
+    // Also store top-level room/shutter/objects for backward-compatibility with v1 tools
+    root.put("room", serializeRoom(state.room))
+    root.put("shutter", serializeShutter(state.shutter))
+    root.put("objects", serializeObjects(state.objects))
+
+    val presetsArr = JSONArray()
+    for (preset in state.customPresets) {
+      presetsArr.put(
+        JSONObject().apply {
+          put("id", preset.id)
+          put("name", preset.name)
+          put("widthIn", preset.widthIn)
+          put("depthIn", preset.depthIn)
+          put("heightIn", preset.heightIn)
+          put("elevationIn", preset.elevationIn)
+          put("color", preset.color)
+          put("category", preset.category)
+        }
+      )
+    }
+    root.put("customPresets", presetsArr)
+
+    if (includeAiNonSecret) {
+      val ai = loadAiConfig()
+      root.put(
+        "aiConfig",
+        JSONObject().apply {
+          put("providerType", ai.providerType.name)
+          put("baseUrl", ai.baseUrl)
+          put("modelId", ai.modelId)
+        },
+      )
+    }
+
+    if (includeUiPrefs) {
+      root.put("currentScreen", state.currentScreen.name)
+      root.put("hasCompletedWelcome", state.hasCompletedWelcome)
+      root.put("viewMode", state.viewMode.name)
+      root.put("clearanceMode", state.clearanceMode.name)
+      root.put("measurementUnit", state.measurementUnit.name)
+      root.put("snap1Inch", state.snap1Inch)
+      root.put("isDarkTheme", state.isDarkTheme)
+      root.put("hasInteracted", state.hasInteracted)
+    }
+
+    return root.toString(2)
+  }
+
+  fun parseJson(jsonString: String): PlanCraftState {
+    val root = JSONObject(jsonString)
+    val format = root.optString("format", "plancraft-layout-v1")
+
+    val customPresets = parsePresets(root.optJSONArray("customPresets"))
+
+    val projects = mutableListOf<LayoutProject>()
+    val projectsArr = root.optJSONArray("projects")
+    if (projectsArr != null && projectsArr.length() > 0) {
+      for (i in 0 until projectsArr.length()) {
+        val pObj = projectsArr.optJSONObject(i) ?: continue
+        projects.add(parseProject(pObj))
+      }
+    }
+
+    val parsedProjects: List<LayoutProject>
+    val activeProject: LayoutProject?
+
+    if (format == "plancraft-workspace-v2") {
+      parsedProjects = projects
+      val reqActiveId = root.optString("activeProjectId", "")
+      activeProject = parsedProjects.find { it.id == reqActiveId } ?: parsedProjects.firstOrNull()
+    } else {
+      // Legacy v1 single-room import -> wrap into a project alongside starter projects if empty
+      val room = parseRoom(root.optJSONObject("room"))
+      val shutter = GeometryEngine.clampShutterToRoom(parseShutter(root.optJSONObject("shutter")), room)
+      val objects = parseObjects(root.optJSONArray("objects"), room)
+      val importedProj =
+        LayoutProject(
+          id = "proj_imported_${UUID.randomUUID().toString().take(6)}",
+          name = root.optString("projectName", "Imported Room Plan").ifBlank { "Imported Room Plan" },
+          category = ProjectCategory.SHOP,
+          room = room,
+          shutter = shutter,
+          objects = objects,
+          updatedAtMillis = System.currentTimeMillis(),
+        )
+      parsedProjects = listOf(importedProj) + DefaultData.starterProjects().drop(1)
+      activeProject = importedProj
+    }
+
+    val viewMode =
+      runCatching { ViewMode.valueOf(root.optString("viewMode", "PLAN_2D")) }
+        .getOrDefault(ViewMode.PLAN_2D)
+    val clearanceMode =
+      runCatching { ClearanceMode.valueOf(root.optString("clearanceMode", "SELECTED")) }
+        .getOrDefault(ClearanceMode.SELECTED)
+    val measurementUnit =
+      runCatching {
+        MeasurementUnit.valueOf(root.optString("measurementUnit", "FT_IN"))
+      }
+        .getOrDefault(MeasurementUnit.FT_IN)
+    val hasCompletedWelcome = root.optBoolean("hasCompletedWelcome", false)
+    val rawScreen =
+      runCatching { AppScreen.valueOf(root.optString("currentScreen", AppScreen.WELCOME.name)) }
+        .getOrDefault(if (hasCompletedWelcome) AppScreen.DASHBOARD else AppScreen.WELCOME)
+    val currentScreen =
+      if (!hasCompletedWelcome) AppScreen.WELCOME
+      else if (rawScreen == AppScreen.EDITOR && activeProject == null) AppScreen.DASHBOARD
+      else rawScreen
+    val snap1Inch = root.optBoolean("snap1Inch", true)
+    val isDarkTheme = root.optBoolean("isDarkTheme", false)
+    val hasInteracted = root.optBoolean("hasInteracted", false)
+
+    return PlanCraftState(
+      currentScreen = currentScreen,
+      hasCompletedWelcome = hasCompletedWelcome,
+      projects = parsedProjects,
+      activeProjectId = activeProject?.id ?: "",
+      room = activeProject?.room ?: RoomConfig(),
+      shutter = activeProject?.shutter ?: ShutterConfig(),
+      objects = activeProject?.objects ?: emptyList(),
+      customPresets = customPresets,
+      selectedObjectId = null,
+      measurementUnit = measurementUnit,
+      viewMode = viewMode,
+      clearanceMode = clearanceMode,
+      snap1Inch = snap1Inch,
+      isDarkTheme = isDarkTheme,
+      hasInteracted = hasInteracted,
+    )
+  }
+
+  private fun serializeProject(project: LayoutProject): JSONObject {
+    return JSONObject().apply {
+      put("id", project.id)
+      put("name", project.name)
+      put("category", project.category.name)
+      put("updatedAtMillis", project.updatedAtMillis)
+      put("room", serializeRoom(project.room))
+      put("shutter", serializeShutter(project.shutter))
+      put("objects", serializeObjects(project.objects))
+    }
+  }
+
+  private fun parseProject(obj: JSONObject): LayoutProject {
+    val category =
+      runCatching { ProjectCategory.valueOf(obj.optString("category", "ROOM")) }
+        .getOrDefault(ProjectCategory.ROOM)
+    val room = parseRoom(obj.optJSONObject("room"), category.defaultRoom)
+    val shutter =
+      GeometryEngine.clampShutterToRoom(
+        parseShutter(obj.optJSONObject("shutter"), category.defaultShutter),
+        room,
+      )
+    val objects = parseObjects(obj.optJSONArray("objects"), room)
+    return LayoutProject(
+      id = obj.optString("id").ifBlank { UUID.randomUUID().toString() },
+      name = obj.optString("name", "Untitled Layout").ifBlank { "Untitled Layout" },
+      category = category,
+      room = room,
+      shutter = shutter,
+      objects = objects,
+      updatedAtMillis = obj.optLong("updatedAtMillis", System.currentTimeMillis()),
+    )
+  }
+
+  private fun serializeRoom(room: RoomConfig): JSONObject =
+    JSONObject().apply {
+      put("widthIn", room.widthIn)
+      put("lengthIn", room.lengthIn)
+      put("wallHeightIn", room.wallHeightIn)
+    }
+
+  private fun parseRoom(roomObj: JSONObject?, fallback: RoomConfig = RoomConfig()): RoomConfig {
+    if (roomObj == null) return fallback
+    return RoomConfig(
+      widthIn = roomObj.optInt("widthIn", fallback.widthIn).coerceIn(24, 1200),
+      lengthIn = roomObj.optInt("lengthIn", fallback.lengthIn).coerceIn(24, 1200),
+      wallHeightIn = roomObj.optInt("wallHeightIn", fallback.wallHeightIn).coerceIn(48, 240),
+    )
+  }
+
+  private fun serializeShutter(shutter: ShutterConfig): JSONObject =
+    JSONObject().apply {
+      put("wall", shutter.wall.name)
+      put("offsetIn", shutter.offsetIn)
+      put("widthIn", shutter.widthIn)
+      put("heightIn", shutter.heightIn)
+      put("swingType", shutter.swingType.name)
+    }
+
+  private fun parseShutter(
+    shutterObj: JSONObject?,
+    fallback: ShutterConfig = ShutterConfig(),
+  ): ShutterConfig {
+    if (shutterObj == null) return fallback
+    return ShutterConfig(
+      wall =
+        runCatching { WallSide.valueOf(shutterObj.optString("wall", fallback.wall.name)) }
+          .getOrDefault(fallback.wall),
+      offsetIn = shutterObj.optInt("offsetIn", fallback.offsetIn),
+      widthIn = shutterObj.optInt("widthIn", fallback.widthIn),
+      heightIn = shutterObj.optInt("heightIn", fallback.heightIn),
+      swingType =
+        runCatching {
+          DoorSwingType.valueOf(shutterObj.optString("swingType", fallback.swingType.name))
+        }
+          .getOrDefault(fallback.swingType),
+    )
+  }
+
+  private fun serializeObjects(objects: List<LayoutObject>): JSONArray {
+    val objectsArr = JSONArray()
+    for (obj in objects) {
+      objectsArr.put(
+        JSONObject().apply {
+          put("id", obj.id)
+          put("name", obj.name)
+          put("widthIn", obj.widthIn)
+          put("depthIn", obj.depthIn)
+          put("heightIn", obj.heightIn)
+          put("elevationIn", obj.elevationIn)
+          put("xIn", obj.xIn)
+          put("yIn", obj.yIn)
+          put("rotation", obj.rotation)
+          put("color", obj.color)
+          put("category", obj.category)
+        }
+      )
+    }
+    return objectsArr
+  }
+
+  private fun parseObjects(objectsArr: JSONArray?, room: RoomConfig): List<LayoutObject> {
+    val objects = mutableListOf<LayoutObject>()
+    if (objectsArr != null) {
+      for (i in 0 until objectsArr.length()) {
+        val o = objectsArr.optJSONObject(i) ?: continue
+        val item =
+          LayoutObject(
+            id = o.optString("id").ifBlank { UUID.randomUUID().toString() },
+            name = o.optString("name", "Object").ifBlank { "Object" },
+            widthIn = o.optInt("widthIn", 24).coerceIn(2, 600),
+            depthIn = o.optInt("depthIn", 24).coerceIn(2, 600),
+            heightIn = o.optInt("heightIn", 30).coerceIn(2, 240),
+            elevationIn = o.optInt("elevationIn", 0).coerceIn(0, 200),
+            xIn = o.optInt("xIn", 0),
+            yIn = o.optInt("yIn", 0),
+            rotation = ((o.optInt("rotation", 0) % 360) + 360) % 360,
+            color = o.optString("color", "#10A37F").ifBlank { "#10A37F" },
+            category = o.optString("category", "Custom").ifBlank { "Custom" },
+          )
+        objects.add(GeometryEngine.clampObjectToRoom(item, room))
+      }
+    }
+    return objects
+  }
+
+  private fun parsePresets(presetsArr: JSONArray?): List<ObjectPreset> {
+    val customPresets = mutableListOf<ObjectPreset>()
+    if (presetsArr != null) {
+      for (i in 0 until presetsArr.length()) {
+        val p = presetsArr.optJSONObject(i) ?: continue
+        customPresets.add(
+          ObjectPreset(
+            id = p.optString("id").ifBlank { UUID.randomUUID().toString() },
+            name = p.optString("name", "Custom").ifBlank { "Custom" },
+            widthIn = p.optInt("widthIn", 24).coerceIn(2, 600),
+            depthIn = p.optInt("depthIn", 24).coerceIn(2, 600),
+            heightIn = p.optInt("heightIn", 30).coerceIn(2, 240),
+            elevationIn = p.optInt("elevationIn", 0).coerceIn(0, 200),
+            color = p.optString("color", "#10A37F").ifBlank { "#10A37F" },
+            category = p.optString("category", "Custom").ifBlank { "Custom" },
+            isCustom = true,
+          )
+        )
+      }
+    }
+    return customPresets
+  }
+
+  companion object {
+    private const val KEY_STATE_JSON = "plancraft_state_v1"
+    private const val KEY_AI_PROVIDER = "ai_provider_type"
+    private const val KEY_AI_BASE_URL = "ai_base_url"
+    private const val KEY_AI_MODEL = "ai_model_id"
+    private const val KEY_AI_KEY = "ai_custom_key"
+    private const val KEY_AI_USER_CHOSEN = "ai_user_chosen_provider"
+    private const val KEY_BACKUP_ENCRYPT_DEFAULT = "backup_encrypt_default"
+  }
+}
