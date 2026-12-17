@@ -8,13 +8,14 @@ import com.example.model.AiProviderType
 import com.example.model.AppScreen
 import com.example.model.BackupSnapshotMeta
 import com.example.model.ClearanceMode
+import com.example.model.CurrencyOption
 import com.example.model.DefaultData
 import com.example.model.DoorSwingType
+import com.example.model.EasyDesignState
 import com.example.model.LayoutObject
 import com.example.model.LayoutProject
 import com.example.model.MeasurementUnit
 import com.example.model.ObjectPreset
-import com.example.model.PlanCraftState
 import com.example.model.ProjectCategory
 import com.example.model.RoomConfig
 import com.example.model.ShutterConfig
@@ -28,50 +29,60 @@ import org.json.JSONObject
 class LayoutStorage(private val context: Context) {
 
   private val prefs: SharedPreferences =
+    context.getSharedPreferences("easydesign_layout_storage", Context.MODE_PRIVATE)
+
+  private val legacyPrefs: SharedPreferences by lazy {
     context.getSharedPreferences("plancraft_layout_storage", Context.MODE_PRIVATE)
+  }
 
   private val snapshotDir: File by lazy {
     File(context.filesDir, "backup_snapshots").apply { mkdirs() }
   }
 
-  fun loadState(): PlanCraftState {
-    val raw = prefs.getString(KEY_STATE_JSON, null) ?: return PlanCraftState()
-    return runCatching { parseJson(raw) }.getOrElse { PlanCraftState() }
+  fun loadState(): EasyDesignState {
+    val raw =
+      prefs.getString(KEY_STATE_JSON, null)
+        ?: legacyPrefs.getString(LEGACY_KEY_STATE_JSON, null)
+        ?: return EasyDesignState()
+    return runCatching { parseJson(raw) }.getOrElse { EasyDesignState() }
   }
 
-  fun saveState(state: PlanCraftState) {
+  fun saveState(state: EasyDesignState) {
     val json = serializeToJson(state, includeUiPrefs = true)
     prefs.edit().putString(KEY_STATE_JSON, json).apply()
   }
 
   fun loadAiConfig(): AiConfig {
     val userChosen = prefs.getBoolean(KEY_AI_USER_CHOSEN, false)
+    if (!userChosen) {
+      return AiConfig()
+    }
+    val rawProvider = prefs.getString(KEY_AI_PROVIDER, AiProviderType.NONE.name)
+    if (rawProvider.isNullOrBlank() || rawProvider == "BUILTIN_FREE") {
+      return AiConfig()
+    }
     val provider =
-      runCatching {
-        AiProviderType.valueOf(
-          prefs.getString(KEY_AI_PROVIDER, AiProviderType.BUILTIN_FREE.name)
-            ?: AiProviderType.BUILTIN_FREE.name
-        )
-      }
-        .getOrDefault(AiProviderType.BUILTIN_FREE)
+      runCatching { AiProviderType.valueOf(rawProvider) }
+        .getOrDefault(AiProviderType.NONE)
+    if (provider == AiProviderType.NONE) {
+      return AiConfig()
+    }
     val baseUrl = prefs.getString(KEY_AI_BASE_URL, provider.defaultBaseUrl) ?: provider.defaultBaseUrl
     val modelId = prefs.getString(KEY_AI_MODEL, provider.defaultModel) ?: provider.defaultModel
     val apiKey = prefs.getString(KEY_AI_KEY, "") ?: ""
-    val loaded =
-      AiConfig(
-        providerType = provider,
-        baseUrl = baseUrl,
-        modelId = modelId,
-        customApiKey = apiKey,
-      )
-    return if (!userChosen && provider == AiProviderType.OPENROUTER_FREE && !loaded.hasUsableKey()) {
-      AiConfig()
-    } else {
-      loaded
-    }
+    return AiConfig(
+      providerType = provider,
+      baseUrl = baseUrl,
+      modelId = modelId,
+      customApiKey = apiKey,
+    )
   }
 
   fun saveAiConfig(config: AiConfig) {
+    if (config.providerType == AiProviderType.NONE) {
+      clearAiConfig()
+      return
+    }
     prefs
       .edit()
       .putBoolean(KEY_AI_USER_CHOSEN, true)
@@ -79,6 +90,17 @@ class LayoutStorage(private val context: Context) {
       .putString(KEY_AI_BASE_URL, config.baseUrl)
       .putString(KEY_AI_MODEL, config.modelId)
       .putString(KEY_AI_KEY, config.customApiKey)
+      .apply()
+  }
+
+  fun clearAiConfig() {
+    prefs
+      .edit()
+      .remove(KEY_AI_USER_CHOSEN)
+      .remove(KEY_AI_PROVIDER)
+      .remove(KEY_AI_BASE_URL)
+      .remove(KEY_AI_MODEL)
+      .remove(KEY_AI_KEY)
       .apply()
   }
 
@@ -141,12 +163,12 @@ class LayoutStorage(private val context: Context) {
   }
 
   fun serializeToJson(
-    state: PlanCraftState,
+    state: EasyDesignState,
     includeUiPrefs: Boolean = false,
     includeAiNonSecret: Boolean = true,
   ): String {
     val root = JSONObject()
-    root.put("format", "plancraft-workspace-v2")
+    root.put("format", "easydesign-workspace-v2")
     root.put("activeProjectId", state.activeProjectId)
 
     // Ensure active project reflects live room/shutter/objects
@@ -186,10 +208,13 @@ class LayoutStorage(private val context: Context) {
           put("elevationIn", preset.elevationIn)
           put("color", preset.color)
           put("category", preset.category)
+          put("defaultPrice", preset.defaultPrice)
         }
       )
     }
     root.put("customPresets", presetsArr)
+    root.put("currency", state.currency.name)
+    root.put("customCurrencySymbol", state.customCurrencySymbol)
 
     if (includeAiNonSecret) {
       val ai = loadAiConfig()
@@ -217,9 +242,9 @@ class LayoutStorage(private val context: Context) {
     return root.toString(2)
   }
 
-  fun parseJson(jsonString: String): PlanCraftState {
+  fun parseJson(jsonString: String): EasyDesignState {
     val root = JSONObject(jsonString)
-    val format = root.optString("format", "plancraft-layout-v1")
+    val format = root.optString("format", "easydesign-layout-v1")
 
     val customPresets = parsePresets(root.optJSONArray("customPresets"))
 
@@ -235,7 +260,7 @@ class LayoutStorage(private val context: Context) {
     val parsedProjects: List<LayoutProject>
     val activeProject: LayoutProject?
 
-    if (format == "plancraft-workspace-v2") {
+    if (format == "easydesign-workspace-v2" || format == "plancraft-workspace-v2") {
       parsedProjects = projects
       val reqActiveId = root.optString("activeProjectId", "")
       activeProject = parsedProjects.find { it.id == reqActiveId } ?: parsedProjects.firstOrNull()
@@ -254,7 +279,7 @@ class LayoutStorage(private val context: Context) {
           objects = objects,
           updatedAtMillis = System.currentTimeMillis(),
         )
-      parsedProjects = listOf(importedProj) + DefaultData.starterProjects().drop(1)
+      parsedProjects = listOf(importedProj)
       activeProject = importedProj
     }
 
@@ -280,8 +305,12 @@ class LayoutStorage(private val context: Context) {
     val snap1Inch = root.optBoolean("snap1Inch", true)
     val isDarkTheme = root.optBoolean("isDarkTheme", false)
     val hasInteracted = root.optBoolean("hasInteracted", false)
+    val currency =
+      runCatching { CurrencyOption.valueOf(root.optString("currency", CurrencyOption.USD.name)) }
+        .getOrDefault(CurrencyOption.USD)
+    val customCurrencySymbol = root.optString("customCurrencySymbol", "$").ifBlank { "$" }
 
-    return PlanCraftState(
+    return EasyDesignState(
       currentScreen = currentScreen,
       hasCompletedWelcome = hasCompletedWelcome,
       projects = parsedProjects,
@@ -292,6 +321,8 @@ class LayoutStorage(private val context: Context) {
       customPresets = customPresets,
       selectedObjectId = null,
       measurementUnit = measurementUnit,
+      currency = currency,
+      customCurrencySymbol = customCurrencySymbol,
       viewMode = viewMode,
       clearanceMode = clearanceMode,
       snap1Inch = snap1Inch,
@@ -395,6 +426,7 @@ class LayoutStorage(private val context: Context) {
           put("rotation", obj.rotation)
           put("color", obj.color)
           put("category", obj.category)
+          put("price", obj.price)
         }
       )
     }
@@ -406,6 +438,7 @@ class LayoutStorage(private val context: Context) {
     if (objectsArr != null) {
       for (i in 0 until objectsArr.length()) {
         val o = objectsArr.optJSONObject(i) ?: continue
+        val rawPrice = o.optDouble("price", 0.0)
         val item =
           LayoutObject(
             id = o.optString("id").ifBlank { UUID.randomUUID().toString() },
@@ -419,6 +452,7 @@ class LayoutStorage(private val context: Context) {
             rotation = ((o.optInt("rotation", 0) % 360) + 360) % 360,
             color = o.optString("color", "#10A37F").ifBlank { "#10A37F" },
             category = o.optString("category", "Custom").ifBlank { "Custom" },
+            price = if (rawPrice.isFinite() && rawPrice >= 0.0) rawPrice else 0.0,
           )
         objects.add(GeometryEngine.clampObjectToRoom(item, room))
       }
@@ -431,6 +465,7 @@ class LayoutStorage(private val context: Context) {
     if (presetsArr != null) {
       for (i in 0 until presetsArr.length()) {
         val p = presetsArr.optJSONObject(i) ?: continue
+        val rawPrice = p.optDouble("defaultPrice", 0.0)
         customPresets.add(
           ObjectPreset(
             id = p.optString("id").ifBlank { UUID.randomUUID().toString() },
@@ -442,6 +477,7 @@ class LayoutStorage(private val context: Context) {
             color = p.optString("color", "#10A37F").ifBlank { "#10A37F" },
             category = p.optString("category", "Custom").ifBlank { "Custom" },
             isCustom = true,
+            defaultPrice = if (rawPrice.isFinite() && rawPrice >= 0.0) rawPrice else 0.0,
           )
         )
       }
@@ -450,7 +486,8 @@ class LayoutStorage(private val context: Context) {
   }
 
   companion object {
-    private const val KEY_STATE_JSON = "plancraft_state_v1"
+    private const val KEY_STATE_JSON = "easydesign_state_v1"
+    private const val LEGACY_KEY_STATE_JSON = "plancraft_state_v1"
     private const val KEY_AI_PROVIDER = "ai_provider_type"
     private const val KEY_AI_BASE_URL = "ai_base_url"
     private const val KEY_AI_MODEL = "ai_model_id"

@@ -2,7 +2,7 @@
 
 ## Our Pledge
 
-We pledge to make participation in **PlanCraft** an open, welcoming, harassment-free experience for everyone, regardless of background, experience level, or identity.
+We pledge to make participation in **EasyDesign** an open, welcoming, harassment-free experience for everyone, regardless of background, experience level, or identity.
 
 ## Expected Behavior
 

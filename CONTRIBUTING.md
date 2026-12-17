@@ -1,11 +1,11 @@
-# Contributing to PlanCraft
+# Contributing to EasyDesign
 
-Thank you for helping improve **PlanCraft**! This project is open-source under the **[MIT License](LICENSE)** and welcomes bug fixes, architectural improvements, CAD exporter enhancements, and tests.
+Thank you for helping improve **EasyDesign**! This project is open-source under the **[MIT License](LICENSE)** and welcomes bug fixes, architectural improvements, CAD exporter enhancements, and tests.
 
 ## 1. Security & Secrets Hygiene
-- **Never commit** `.env`, `local.properties`, `*.jks`, `debug.keystore`, or user backups (`*.pcbak`).
-- Keep only sanitized placeholders in `.env.example` (e.g., `OPENROUTER_API_KEY=MY_OPENROUTER_API_KEY`).
-- Never hardcode API keys, tokens, or encryption passphrases inside source files.
+- **Never commit** `.env`, `local.properties`, `*.jks`, `debug.keystore`, `google-services.json`, or user backups (`*.edbak`, `*.pcbak`).
+- Never bundle or hardcode API keys, tokens, Firebase configs, or encryption passphrases inside source files.
+- Keep `.env.example` free of real or placeholder API keys.
 
 ## 2. Versioning & Release Workflow
 - Update `versionCode` and `versionName` in `app/build.gradle.kts` for every release.

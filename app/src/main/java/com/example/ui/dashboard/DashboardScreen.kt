@@ -29,6 +29,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Architecture
@@ -47,6 +48,7 @@ import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -105,6 +107,7 @@ fun DashboardScreen(
   projects: List<LayoutProject>,
   activeProjectId: String,
   measurementUnit: MeasurementUnit,
+  activeCurrencySymbol: String,
   isDarkTheme: Boolean,
   encryptionEnabled: Boolean,
   openCreateDialogTrigger: Int,
@@ -122,12 +125,14 @@ fun DashboardScreen(
   onDuplicateProject: (String) -> Unit,
   onDeleteProject: (String) -> Unit,
   onExportCadProject: (String) -> Unit,
+  onOpenPriceShortlistProject: (String) -> Unit,
   onOpenAiAssistant: () -> Unit,
   onOpenBackupCenter: () -> Unit,
   onSelectUnit: (MeasurementUnit) -> Unit,
   onToggleTheme: () -> Unit,
   onOpenWelcomeGuide: () -> Unit,
   onOpenChangelog: () -> Unit,
+  onOpenAbout: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   var searchQuery by remember { mutableStateOf("") }
@@ -170,14 +175,14 @@ fun DashboardScreen(
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-              Text("PlanCraft", style = MaterialTheme.typography.titleLarge)
+              Text("EasyDesign", style = MaterialTheme.typography.titleLarge)
               Surface(
                 shape = RoundedCornerShape(50),
                 color = MaterialTheme.colorScheme.surfaceVariant,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
               ) {
                 Text(
-                  "v1.2.0",
+                  "v1.3.0",
                   style = MaterialTheme.typography.labelSmall,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                   modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
@@ -190,18 +195,18 @@ fun DashboardScreen(
               horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
               IconButton(
-                onClick = onOpenWelcomeGuide,
-                modifier = Modifier.size(40.dp).testTag("dashboard_welcome_button"),
+                onClick = onOpenAbout,
+                modifier = Modifier.testTag("dashboard_about_button"),
               ) {
                 Icon(
                   Icons.Default.Info,
-                  contentDescription = "App Welcome Guide",
+                  contentDescription = "About EasyDesign",
                   tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
               }
               IconButton(
                 onClick = onToggleTheme,
-                modifier = Modifier.size(40.dp).testTag("dashboard_theme_button"),
+                modifier = Modifier.testTag("dashboard_theme_button"),
               ) {
                 Icon(
                   if (isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
@@ -230,7 +235,7 @@ fun DashboardScreen(
             Column(modifier = Modifier.weight(1f)) {
               Text("Projects Dashboard", style = MaterialTheme.typography.headlineSmall)
               Text(
-                if (projects.isEmpty()) "No projects yet · Start with a template or create one"
+                if (projects.isEmpty()) "No projects yet · Create your first layout below"
                 else "${projects.size} spaces · Shops, Rooms, Houses & CAD plans",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -286,9 +291,13 @@ fun DashboardScreen(
         }
 
         if (projects.isEmpty()) {
-          // Empty Workspace State: Start with Starter Projects or Create New One
+          // Empty Workspace State: Guided First-Project Onboarding
           Box(
-            modifier = Modifier.fillMaxSize().padding(start = 20.dp, end = 20.dp, bottom = 100.dp),
+            modifier =
+              Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 108.dp),
             contentAlignment = Alignment.Center,
           ) {
             Surface(
@@ -298,14 +307,14 @@ fun DashboardScreen(
               modifier = Modifier.fillMaxWidth(),
             ) {
               Column(
-                modifier = Modifier.padding(22.dp),
+                modifier = Modifier.padding(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
               ) {
                 Surface(
                   shape = CircleShape,
                   color = VermilionAccent.copy(alpha = 0.12f),
-                  modifier = Modifier.size(56.dp),
+                  modifier = Modifier.size(54.dp),
                 ) {
                   Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -316,30 +325,55 @@ fun DashboardScreen(
                     )
                   }
                 }
-                Text("No Projects Yet", style = MaterialTheme.typography.titleMedium)
+                Text("Create Your First Space", style = MaterialTheme.typography.titleLarge)
                 Text(
-                  "Start immediately with ready-to-edit Shop, Room, House & Office starter layouts or create a custom space from scratch.",
+                  "No pre-made projects here—build yours in seconds:",
                   style = MaterialTheme.typography.bodySmall,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Button(
-                  onClick = onLoadStarterProjects,
-                  shape = RoundedCornerShape(50),
-                  colors = ButtonDefaults.buttonColors(containerColor = VermilionAccent),
-                  modifier = Modifier.fillMaxWidth().height(48.dp).testTag("empty_start_with_starter_button"),
+
+                // Guided 3-step checklist inside the empty state
+                Column(
+                  modifier = Modifier.fillMaxWidth(),
+                  verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                  Icon(Icons.Default.FolderOpen, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                  Spacer(Modifier.width(8.dp))
-                  Text("Start with Starter Projects", color = Color.White)
+                  EmptyGuideStep("1", "Pick Space & Dimensions", "Shop, Room, House, Office, or Kitchen")
+                  EmptyGuideStep("2", "Add Items or Ask AI", "Quick-add presets, custom prices, or AI layout")
+                  EmptyGuideStep("3", "Inspect 3D & Export", "Space View clearances, priced PNG/PDF & CAD")
                 }
-                OutlinedButton(
+
+                Spacer(Modifier.height(2.dp))
+
+                Button(
                   onClick = { showCreateDialog = true },
                   shape = RoundedCornerShape(50),
-                  modifier = Modifier.fillMaxWidth().height(48.dp).testTag("empty_create_project_button"),
+                  colors = ButtonDefaults.buttonColors(containerColor = VermilionAccent),
+                  modifier = Modifier.fillMaxWidth().height(50.dp).testTag("empty_create_project_button"),
                 ) {
-                  Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                  Icon(Icons.Default.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                   Spacer(Modifier.width(8.dp))
-                  Text("Create New Project")
+                  Text("Create Your First Project", color = Color.White)
+                }
+
+                OutlinedButton(
+                  onClick = onOpenAiAssistant,
+                  shape = RoundedCornerShape(50),
+                  modifier = Modifier.fillMaxWidth().height(48.dp).testTag("empty_ai_first_project_button"),
+                ) {
+                  Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = VermilionAccent, modifier = Modifier.size(18.dp))
+                  Spacer(Modifier.width(8.dp))
+                  Text("Optional: AI Room Generator (Add Key)")
+                }
+
+                TextButton(
+                  onClick = onLoadStarterProjects,
+                  modifier = Modifier.testTag("empty_start_with_starter_button"),
+                ) {
+                  Text(
+                    "Or load optional sample templates",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
                 }
               }
             }
@@ -384,11 +418,13 @@ fun DashboardScreen(
                 project = proj,
                 isActive = proj.id == activeProjectId,
                 unit = measurementUnit,
+                currencySymbol = activeCurrencySymbol,
                 onOpen = { onOpenProject(proj.id) },
                 onRename = { renamingProject = proj },
                 onDuplicate = { onDuplicateProject(proj.id) },
                 onDelete = { onDeleteProject(proj.id) },
                 onExportCad = { onExportCadProject(proj.id) },
+                onOpenPriceShortlist = { onOpenPriceShortlistProject(proj.id) },
               )
             }
           }
@@ -427,7 +463,7 @@ fun DashboardScreen(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
-        Text("PlanCraft Tools & Settings", style = MaterialTheme.typography.titleMedium)
+        Text("EasyDesign Tools & Settings", style = MaterialTheme.typography.titleMedium)
 
         val activeProj = projects.find { it.id == activeProjectId } ?: projects.firstOrNull()
         if (activeProj != null) {
@@ -441,6 +477,15 @@ fun DashboardScreen(
             },
           )
           DashboardMoreRow(
+            icon = Icons.Default.ReceiptLong,
+            title = "Price Shortlist & 2D Estimate",
+            subtitle = "Edit prices, pick currency & export PNG/PDF",
+            onClick = {
+              showMoreSheet = false
+              onOpenPriceShortlistProject(activeProj.id)
+            },
+          )
+          DashboardMoreRow(
             icon = Icons.Default.Architecture,
             title = "Export CAD (.DXF / .OBJ / .SVG)",
             subtitle = "AutoCAD, LibreCAD, SketchUp & Blender",
@@ -451,9 +496,18 @@ fun DashboardScreen(
           )
         } else {
           DashboardMoreRow(
+            icon = Icons.Default.Add,
+            title = "Create Your First Project",
+            subtitle = "Set space type, room width & length",
+            onClick = {
+              showMoreSheet = false
+              showCreateDialog = true
+            },
+          )
+          DashboardMoreRow(
             icon = Icons.Default.FolderOpen,
-            title = "Load Starter Projects",
-            subtitle = "Shop, Room, House & Office templates",
+            title = "Load Sample Templates (Optional)",
+            subtitle = "Shop, Room, House & Office examples",
             onClick = {
               showMoreSheet = false
               onLoadStarterProjects()
@@ -488,11 +542,20 @@ fun DashboardScreen(
         )
         DashboardMoreRow(
           icon = Icons.Default.History,
-          title = "Version Changelog (v1.2.0)",
+          title = "Version Changelog (v1.3.0)",
           subtitle = "Release notes & updates",
           onClick = {
             showMoreSheet = false
             onOpenChangelog()
+          },
+        )
+        DashboardMoreRow(
+          icon = Icons.Default.Info,
+          title = "About EasyDesign",
+          subtitle = "100% offline privacy, MIT license & AI provider setup",
+          onClick = {
+            showMoreSheet = false
+            onOpenAbout()
           },
         )
         Spacer(Modifier.height(12.dp))
@@ -502,6 +565,8 @@ fun DashboardScreen(
 
   if (showCreateDialog) {
     CreateProjectDialog(
+      isFirstProject = projects.isEmpty(),
+      measurementUnit = measurementUnit,
       onDismiss = { showCreateDialog = false },
       onCreate = { name, cat, wIn, lIn, hIn, starter ->
         showCreateDialog = false
@@ -688,16 +753,19 @@ private fun ProjectDashboardCard(
   project: LayoutProject,
   isActive: Boolean,
   unit: MeasurementUnit,
+  currencySymbol: String,
   onOpen: () -> Unit,
   onRename: () -> Unit,
   onDuplicate: () -> Unit,
   onDelete: () -> Unit,
   onExportCad: () -> Unit,
+  onOpenPriceShortlist: () -> Unit,
 ) {
   var showCardMenu by remember { mutableStateOf(false) }
   val dateStr = remember(project.updatedAtMillis) {
     SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()).format(Date(project.updatedAtMillis))
   }
+  val totalCost = remember(project.objects) { project.objects.sumOf { it.price } }
 
   Surface(
     onClick = onOpen,
@@ -766,8 +834,10 @@ private fun ProjectDashboardCard(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
           )
+          val priceTag =
+            if (totalCost > 0.0) " · ${UnitFormat.formatPrice(totalCost, currencySymbol)}" else ""
           Text(
-            "${UnitFormat.formatRoomSizeBadge(project.room.widthIn, project.room.lengthIn, unit)} · ${project.objects.size} items",
+            "${UnitFormat.formatRoomSizeBadge(project.room.widthIn, project.room.lengthIn, unit)} · ${project.objects.size} items$priceTag",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -792,6 +862,14 @@ private fun ProjectDashboardCard(
               onClick = {
                 showCardMenu = false
                 onOpen()
+              },
+            )
+            DropdownMenuItem(
+              text = { Text("Price Shortlist & 2D Sheet") },
+              leadingIcon = { Icon(Icons.Default.ReceiptLong, contentDescription = null) },
+              onClick = {
+                showCardMenu = false
+                onOpenPriceShortlist()
               },
             )
             DropdownMenuItem(
@@ -881,9 +959,53 @@ private fun MiniBlueprintPreview(
   }
 }
 
+@Composable
+private fun EmptyGuideStep(
+  step: String,
+  title: String,
+  detail: String,
+) {
+  Surface(
+    shape = RoundedCornerShape(12.dp),
+    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+    modifier = Modifier.fillMaxWidth(),
+  ) {
+    Row(
+      modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Surface(
+        shape = CircleShape,
+        color = VermilionAccent.copy(alpha = 0.14f),
+        modifier = Modifier.size(26.dp),
+      ) {
+        Box(contentAlignment = Alignment.Center) {
+          Text(
+            step,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+            color = VermilionAccent,
+          )
+        }
+      }
+      Column(modifier = Modifier.weight(1f)) {
+        Text(title, style = MaterialTheme.typography.labelLarge)
+        Text(
+          detail,
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+    }
+  }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CreateProjectDialog(
+  isFirstProject: Boolean,
+  measurementUnit: MeasurementUnit,
   onDismiss: () -> Unit,
   onCreate: (String, ProjectCategory, Int, Int, Int, Boolean) -> Unit,
 ) {
@@ -892,21 +1014,38 @@ private fun CreateProjectDialog(
   var widthIn by remember { mutableStateOf(category.defaultRoom.widthIn.toString()) }
   var lengthIn by remember { mutableStateOf(category.defaultRoom.lengthIn.toString()) }
   var wallHIn by remember { mutableStateOf(category.defaultRoom.wallHeightIn.toString()) }
-  var includeStarter by remember { mutableStateOf(true) }
+  var includeStarter by remember { mutableStateOf(false) }
+
+  val safeW = (widthIn.toIntOrNull() ?: category.defaultRoom.widthIn).coerceIn(24, 1200)
+  val safeL = (lengthIn.toIntOrNull() ?: category.defaultRoom.lengthIn).coerceIn(24, 1200)
+  val placeholderName =
+    when (category) {
+      ProjectCategory.SHOP -> "e.g. Corner Retail Shop"
+      ProjectCategory.ROOM -> "e.g. Master Bedroom"
+      ProjectCategory.HOUSE -> "e.g. Family Living Floor"
+      ProjectCategory.OFFICE -> "e.g. Creator Studio"
+      ProjectCategory.KITCHEN -> "e.g. Modern Kitchen"
+    }
 
   AlertDialog(
     onDismissRequest = onDismiss,
-    title = { Text("Create New Project") },
-    text = {
-      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        OutlinedTextField(
-          value = name,
-          onValueChange = { name = it },
-          label = { Text("Project Name (e.g. Boutique Shop)") },
-          singleLine = true,
-          modifier = Modifier.fillMaxWidth().testTag("new_project_name_input"),
+    title = {
+      Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(if (isFirstProject) "Create Your First Project" else "Create New Project")
+        Text(
+          if (isFirstProject) "Step 1: Name your space and enter room size."
+          else "Configure your room dimensions to open the 2D/3D studio.",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Text("Space Type", style = MaterialTheme.typography.labelMedium)
+      }
+    },
+    text = {
+      Column(
+        modifier = Modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        Text("1. Space Type", style = MaterialTheme.typography.labelMedium)
         FlowRow(
           horizontalArrangement = Arrangement.spacedBy(6.dp),
           verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -924,6 +1063,15 @@ private fun CreateProjectDialog(
             )
           }
         }
+        OutlinedTextField(
+          value = name,
+          onValueChange = { name = it },
+          label = { Text("2. Project Name") },
+          placeholder = { Text(placeholderName) },
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth().testTag("new_project_name_input"),
+        )
+        Text("3. Room Size (inches)", style = MaterialTheme.typography.labelMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           OutlinedTextField(
             value = widthIn,
@@ -942,12 +1090,27 @@ private fun CreateProjectDialog(
             modifier = Modifier.weight(1f),
           )
         }
+        Surface(
+          shape = RoundedCornerShape(10.dp),
+          color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Text(
+            "Preview: ${UnitFormat.formatRoomSizeBadge(safeW, safeL, measurementUnit)} · Area: ${UnitFormat.formatArea(safeW * safeL, measurementUnit)}",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+          )
+        }
         Row(
           verticalAlignment = Alignment.CenterVertically,
           modifier = Modifier.fillMaxWidth().clickable { includeStarter = !includeStarter },
         ) {
           Checkbox(checked = includeStarter, onCheckedChange = { includeStarter = it })
-          Text("Include starter furniture for ${category.label}", style = MaterialTheme.typography.bodySmall)
+          Text(
+            "Pre-fill sample furniture inside room (optional)",
+            style = MaterialTheme.typography.bodySmall,
+          )
         }
       }
     },
@@ -957,15 +1120,16 @@ private fun CreateProjectDialog(
           onCreate(
             name.ifBlank { "${category.label} Layout" },
             category,
-            (widthIn.toIntOrNull() ?: category.defaultRoom.widthIn).coerceIn(24, 1200),
-            (lengthIn.toIntOrNull() ?: category.defaultRoom.lengthIn).coerceIn(24, 1200),
+            safeW,
+            safeL,
             (wallHIn.toIntOrNull() ?: category.defaultRoom.wallHeightIn).coerceIn(48, 240),
             includeStarter,
           )
         },
+        colors = ButtonDefaults.buttonColors(containerColor = VermilionAccent),
         modifier = Modifier.testTag("confirm_create_project_button"),
       ) {
-        Text("Create")
+        Text("Create & Open Studio", color = Color.White)
       }
     },
     dismissButton = {

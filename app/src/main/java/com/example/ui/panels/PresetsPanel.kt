@@ -56,6 +56,7 @@ import kotlin.math.roundToInt
 @Composable
 fun PresetsAndCustomPanel(
   customPresets: List<ObjectPreset>,
+  currencySymbol: String = "$",
   onAddPreset: (ObjectPreset) -> Unit,
   onDeleteCustomPreset: (String) -> Unit,
   onCreateCustomObject: (
@@ -67,6 +68,7 @@ fun PresetsAndCustomPanel(
     color: String,
     category: String,
     saveAsPreset: Boolean,
+    price: Double,
   ) -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -77,6 +79,7 @@ fun PresetsAndCustomPanel(
   var heightInput by remember { mutableStateOf("36") }
   var elevationInput by remember { mutableStateOf("0") }
   var categoryInput by remember { mutableStateOf("Custom") }
+  var priceInput by remember { mutableStateOf("") }
   var selectedColor by remember { mutableStateOf(DefaultData.swatchPalette.first()) }
   var saveAsPreset by remember { mutableStateOf(true) }
 
@@ -204,6 +207,22 @@ fun PresetsAndCustomPanel(
       )
     }
 
+    OutlinedTextField(
+      value = priceInput,
+      onValueChange = { raw ->
+        val clean = raw.filter { it.isDigit() || it == '.' }
+        if (clean.count { it == '.' } <= 1 && clean.length <= 10) {
+          priceInput = clean
+        }
+      },
+      label = { Text("Unit Price (Optional)") },
+      prefix = { Text(currencySymbol) },
+      placeholder = { Text("0") },
+      singleLine = true,
+      keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+      modifier = Modifier.fillMaxWidth().testTag("custom_price_input"),
+    )
+
     Text("Color Swatch", style = MaterialTheme.typography.labelMedium)
     FlowRow(
       horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -258,8 +277,10 @@ fun PresetsAndCustomPanel(
           selectedColor,
           categoryInput,
           saveAsPreset,
+          priceInput.toDoubleOrNull() ?: 0.0,
         )
         nameInput = ""
+        priceInput = ""
       },
       modifier = Modifier.fillMaxWidth().height(48.dp).testTag("create_custom_object_button"),
     ) {

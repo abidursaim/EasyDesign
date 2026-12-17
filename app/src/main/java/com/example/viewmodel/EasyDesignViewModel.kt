@@ -10,6 +10,7 @@ import com.example.data.CadExporter
 import com.example.data.CadFormat
 import com.example.data.CadScaleUnit
 import com.example.data.LayoutStorage
+import com.example.data.PricedLayoutExporter
 import com.example.domain.GeometryEngine
 import com.example.model.AiChatMessage
 import com.example.model.AiConfig
@@ -17,15 +18,17 @@ import com.example.model.AppScreen
 import com.example.model.BackupSnapshotMeta
 import com.example.model.CameraPreset
 import com.example.model.ClearanceMode
+import com.example.model.CurrencyOption
 import com.example.model.DefaultData
+import com.example.model.EasyDesignState
 import com.example.model.LayoutObject
 import com.example.model.LayoutProject
 import com.example.model.MeasurementUnit
 import com.example.model.ObjectClearances
 import com.example.model.ObjectPreset
 import com.example.model.OpenRouterFreeCatalog
+import com.example.model.OverallSpaceMetrics
 import com.example.model.PairwiseGap
-import com.example.model.PlanCraftState
 import com.example.model.ProjectCategory
 import com.example.model.RoomConfig
 import com.example.model.ShutterConfig
@@ -37,12 +40,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-class PlanCraftViewModel(application: Application) : AndroidViewModel(application) {
+class EasyDesignViewModel(application: Application) : AndroidViewModel(application) {
 
   private data class LayoutSnapshot(
     val room: RoomConfig,
@@ -55,7 +59,7 @@ class PlanCraftViewModel(application: Application) : AndroidViewModel(applicatio
   private val storage = LayoutStorage(application.applicationContext)
 
   private val _state = MutableStateFlow(storage.loadState())
-  val state: StateFlow<PlanCraftState> = _state.asStateFlow()
+  val state: StateFlow<EasyDesignState> = _state.asStateFlow()
 
   private val _aiConfig = MutableStateFlow(storage.loadAiConfig())
   val aiConfig: StateFlow<AiConfig> = _aiConfig.asStateFlow()
@@ -102,7 +106,21 @@ class PlanCraftViewModel(application: Application) : AndroidViewModel(applicatio
         initialValue = emptyList(),
       )
 
-  private fun snapshotOf(s: PlanCraftState): LayoutSnapshot =
+  val overallSpaceMetrics: StateFlow<OverallSpaceMetrics> =
+    combine(_state, clearancesMap) { s, cmap ->
+      GeometryEngine.computeOverallSpaceMetrics(s.objects, s.room, cmap)
+    }.stateIn(
+      scope = viewModelScope,
+      started = SharingStarted.WhileSubscribed(5_000),
+      initialValue =
+        GeometryEngine.computeOverallSpaceMetrics(
+          _state.value.objects,
+          _state.value.room,
+          clearancesMap.value,
+        ),
+    )
+
+  private fun snapshotOf(s: EasyDesignState): LayoutSnapshot =
     LayoutSnapshot(
       room = s.room,
       shutter = s.shutter,
@@ -111,13 +129,13 @@ class PlanCraftViewModel(application: Application) : AndroidViewModel(applicatio
       selectedObjectId = s.selectedObjectId,
     )
 
-  private fun pushUndoSnapshot(s: PlanCraftState) {
+  private fun pushUndoSnapshot(s: EasyDesignState) {
     if (undoStack.size >= 40) undoStack.removeFirst()
     undoStack.addLast(snapshotOf(s))
     redoStack.clear()
   }
 
-  private fun syncActiveProjectInList(s: PlanCraftState): PlanCraftState {
+  private fun syncActiveProjectInList(s: EasyDesignState): EasyDesignState {
     val now = System.currentTimeMillis()
     val updatedProjects =
       s.projects.map { proj ->
@@ -138,7 +156,7 @@ class PlanCraftViewModel(application: Application) : AndroidViewModel(applicatio
   private fun mutateAndPersist(
     recordUndo: Boolean = false,
     syncProjectTimestamp: Boolean = true,
-    transform: (PlanCraftState) -> PlanCraftState,
+    transform: (EasyDesignState) -> EasyDesignState,
   ) {
     _state.update { current ->
       if (recordUndo) {
@@ -158,7 +176,7 @@ class PlanCraftViewModel(application: Application) : AndroidViewModel(applicatio
 
   // --- Multi-Project Dashboard Actions ---
 
-  fun completeWelcome(withStarters: Boolean = true) {
+  fun completeWelcome(withStarters: Boolean = false) {
     mutateAndPersist(syncProjectTimestamp = false) { current ->
       val nextProjects =
         if (withStarters && current.projects.isEmpty()) DefaultData.starterProjects()
@@ -212,6 +230,7 @@ class PlanCraftViewModel(application: Application) : AndroidViewModel(applicatio
         objects = proj.objects,
         selectedObjectId = null,
         isSpaceViewActive = false,
+        isOverallSpaceActive = false,
         spaceSelectedIds = emptySet(),
       )
     }
@@ -265,6 +284,7 @@ class PlanCraftViewModel(application: Application) : AndroidViewModel(applicatio
           objects = newProject.objects,
           selectedObjectId = null,
           isSpaceViewActive = false,
+          isOverallSpaceActive = false,
           spaceSelectedIds = emptySet(),
           statusMessage = "Created ${newProject.name}",
         )
@@ -326,6 +346,8 @@ class PlanCraftViewModel(application: Application) : AndroidViewModel(applicatio
         shutter = nextActive?.shutter ?: ShutterConfig(),
         objects = nextActive?.objects ?: emptyList(),
         selectedObjectId = null,
+        isSpaceViewActive = false,
+        isOverallSpaceActive = false,
         spaceSelectedIds = emptySet(),
         statusMessage = if (remaining.isEmpty()) "All projects deleted" else "Deleted project",
       )
@@ -464,7 +486,20 @@ class PlanCraftViewModel(application: Application) : AndroidViewModel(applicatio
         else emptySet()
       current.copy(
         isSpaceViewActive = nextActive,
+        isOverallSpaceActive = if (nextActive) false else current.isOverallSpaceActive,
         spaceSelectedIds = seeded,
+        hasInteracted = true,
+      )
+    }
+  }
+
+  fun toggleOverallSpace() {
+    _state.update { current ->
+      val nextActive = !current.isOverallSpaceActive
+      current.copy(
+        isOverallSpaceActive = nextActive,
+        isSpaceViewActive = if (nextActive) false else current.isSpaceViewActive,
+        spaceSelectedIds = if (nextActive) emptySet() else current.spaceSelectedIds,
         hasInteracted = true,
       )
     }
@@ -477,6 +512,18 @@ class PlanCraftViewModel(application: Application) : AndroidViewModel(applicatio
   fun setMeasurementUnit(unit: MeasurementUnit) {
     mutateAndPersist(syncProjectTimestamp = false) {
       it.copy(measurementUnit = unit, statusMessage = "Unit: ${unit.fullLabel}")
+    }
+  }
+
+  fun setCurrency(currency: CurrencyOption, customSymbol: String? = null) {
+    mutateAndPersist(syncProjectTimestamp = false) { current ->
+      val nextSymbol =
+        if (customSymbol != null) customSymbol.take(4)
+        else current.customCurrencySymbol
+      current.copy(
+        currency = currency,
+        customCurrencySymbol = nextSymbol,
+      )
     }
   }
 
@@ -579,6 +626,7 @@ class PlanCraftViewModel(application: Application) : AndroidViewModel(applicatio
           rotation = 0,
           color = preset.color,
           category = preset.category,
+          price = preset.defaultPrice,
         )
       val placed = GeometryEngine.clampObjectToRoom(rawObj, current.room)
       current.copy(
@@ -599,6 +647,7 @@ class PlanCraftViewModel(application: Application) : AndroidViewModel(applicatio
     color: String,
     category: String,
     saveAsPreset: Boolean,
+    price: Double = 0.0,
   ) {
     val cleanName = name.trim().ifBlank { "Custom Item" }
     val w = widthIn.coerceIn(2, 600)
@@ -606,6 +655,7 @@ class PlanCraftViewModel(application: Application) : AndroidViewModel(applicatio
     val h = heightIn.coerceIn(2, 240)
     val elev = elevationIn.coerceIn(0, 200)
     val cat = category.trim().ifBlank { "Custom" }
+    val safePrice = price.coerceAtLeast(0.0)
 
     mutateAndPersist(recordUndo = true) { current ->
       val centerX = ((current.room.widthIn - w) / 2).coerceAtLeast(0)
@@ -623,6 +673,7 @@ class PlanCraftViewModel(application: Application) : AndroidViewModel(applicatio
           rotation = 0,
           color = color,
           category = cat,
+          price = safePrice,
         )
       val placed = GeometryEngine.clampObjectToRoom(rawObj, current.room)
       val updatedPresets =
@@ -638,6 +689,7 @@ class PlanCraftViewModel(application: Application) : AndroidViewModel(applicatio
               color = color,
               category = cat,
               isCustom = true,
+              defaultPrice = safePrice,
             )
         } else {
           current.customPresets
@@ -673,6 +725,33 @@ class PlanCraftViewModel(application: Application) : AndroidViewModel(applicatio
           }
         }
       current.copy(objects = updated)
+    }
+  }
+
+  fun updateObjectPrice(id: String, price: Double, projectId: String? = null) {
+    val cleanPrice = price.coerceAtLeast(0.0)
+    mutateAndPersist(recordUndo = false, syncProjectTimestamp = false) { current ->
+      val targetId = projectId ?: current.activeProjectId
+      val now = System.currentTimeMillis()
+      val updatedObjects =
+        if (targetId == current.activeProjectId) {
+          current.objects.map { obj -> if (obj.id == id) obj.copy(price = cleanPrice) else obj }
+        } else {
+          current.objects
+        }
+      val updatedProjects =
+        current.projects.map { proj ->
+          if (proj.id == targetId) {
+            proj.copy(
+              objects =
+                proj.objects.map { obj -> if (obj.id == id) obj.copy(price = cleanPrice) else obj },
+              updatedAtMillis = now,
+            )
+          } else {
+            proj
+          }
+        }
+      current.copy(objects = updatedObjects, projects = updatedProjects)
     }
   }
 
@@ -763,33 +842,63 @@ class PlanCraftViewModel(application: Application) : AndroidViewModel(applicatio
     }
   }
 
-  // --- CAD Export ---
+  // --- CAD & Priced 2D Layout Exports ---
+
+  private fun resolveProjectForExport(projectId: String?): LayoutProject {
+    val current = syncActiveProjectInList(_state.value)
+    return current.projects.find { it.id == projectId }
+      ?: current.activeProject
+      ?: LayoutProject(
+        id = current.activeProjectId,
+        name = "EasyDesign Layout",
+        room = current.room,
+        shutter = current.shutter,
+        objects = current.objects,
+      )
+  }
+
+  private fun projectSlug(proj: LayoutProject): String =
+    proj.name
+      .lowercase()
+      .replace(Regex("[^a-z0-9]+"), "_")
+      .trim('_')
+      .ifBlank { "easydesign_plan" }
 
   fun exportProjectToCad(
     projectId: String?,
     format: CadFormat,
     scaleUnit: CadScaleUnit,
   ): Pair<String, String> {
-    val current = syncActiveProjectInList(_state.value)
-    val proj =
-      current.projects.find { it.id == projectId }
-        ?: current.activeProject
-        ?: LayoutProject(
-          id = current.activeProjectId,
-          name = "PlanCraft Layout",
-          room = current.room,
-          shutter = current.shutter,
-          objects = current.objects,
-        )
-    val slug =
-      proj.name
-        .lowercase()
-        .replace(Regex("[^a-z0-9]+"), "_")
-        .trim('_')
-        .ifBlank { "plancraft_plan" }
-    val filename = "${slug}.${format.extension}"
+    val proj = resolveProjectForExport(projectId)
+    val filename = "${projectSlug(proj)}.${format.extension}"
     val content = CadExporter.export(proj, format, scaleUnit)
     return filename to content
+  }
+
+  fun exportPricedLayoutPng(projectId: String? = null): Pair<String, ByteArray> {
+    val current = syncActiveProjectInList(_state.value)
+    val proj = resolveProjectForExport(projectId)
+    val filename = "${projectSlug(proj)}_priced_2d.png"
+    val bytes =
+      PricedLayoutExporter.renderPricedLayoutPng(
+        project = proj,
+        currencySymbol = current.activeCurrencySymbol,
+        unit = current.measurementUnit,
+      )
+    return filename to bytes
+  }
+
+  fun exportPricedLayoutPdf(projectId: String? = null): Pair<String, ByteArray> {
+    val current = syncActiveProjectInList(_state.value)
+    val proj = resolveProjectForExport(projectId)
+    val filename = "${projectSlug(proj)}_priced_2d.pdf"
+    val bytes =
+      PricedLayoutExporter.renderPricedLayoutPdf(
+        project = proj,
+        currencySymbol = current.activeCurrencySymbol,
+        unit = current.measurementUnit,
+      )
+    return filename to bytes
   }
 
   // --- Encrypted / Plain Backup & Restore (Multiple Ways) ---
@@ -889,16 +998,30 @@ class PlanCraftViewModel(application: Application) : AndroidViewModel(applicatio
     )
   }
 
-  // --- AI Feature (OpenRouter Free Default + Custom Provider) ---
+  // --- AI Feature (Offline-First + Optional OpenRouter & Custom Provider) ---
 
   fun updateAiConfig(config: AiConfig) {
+    if (!config.isProviderSelected()) {
+      removeAiProvider()
+      return
+    }
     _aiConfig.value = config
-    _aiTestStatus.value = null
+    _aiTestStatus.value = "OK: Saved ${config.providerType.label} (${config.modelId.ifBlank { "default" }})"
     storage.saveAiConfig(config)
+  }
+
+  fun removeAiProvider() {
+    storage.clearAiConfig()
+    _aiConfig.value = AiConfig()
+    _aiTestStatus.value = "OK: Switched to Offline Mode · Local API key cleared"
   }
 
   fun testAiConnection() {
     val cfg = _aiConfig.value
+    if (!cfg.isProviderSelected()) {
+      _aiTestStatus.value = "Error: Add an AI provider (such as OpenRouter) first."
+      return
+    }
     _isAiLoading.value = true
     _aiTestStatus.value = "Testing ${cfg.providerType.label}..."
     viewModelScope.launch {
@@ -937,18 +1060,37 @@ class PlanCraftViewModel(application: Application) : AndroidViewModel(applicatio
   fun sendAiPrompt(prompt: String, targetProjectId: String? = null) {
     val clean = prompt.trim()
     if (clean.isEmpty() || _isAiLoading.value) return
+    val currentCfg = _aiConfig.value
+    if (!currentCfg.isProviderSelected()) {
+      _aiMessages.value =
+        _aiMessages.value +
+          AiChatMessage(
+            isUser = false,
+            text = "EasyDesign is running in Offline Mode. Tap \"Add AI Provider\" to connect OpenRouter (free tier) or your own AI key.",
+            isError = true,
+          )
+      return
+    }
+
     val current = syncActiveProjectInList(_state.value)
     val proj =
       current.projects.find { it.id == targetProjectId }
         ?: current.activeProject
-        ?: return
+        ?: LayoutProject(
+          id = "draft_new_space",
+          name = "New Space",
+          category = ProjectCategory.ROOM,
+          room = current.room,
+          shutter = current.shutter,
+          objects = emptyList(),
+        )
 
     val userMsg = AiChatMessage(isUser = true, text = clean)
     _aiMessages.value = _aiMessages.value + userMsg
     _isAiLoading.value = true
 
     viewModelScope.launch {
-      val res = AiClient.generateLayoutAdvice(_aiConfig.value, clean, proj, current.measurementUnit)
+      val res = AiClient.generateLayoutAdvice(currentCfg, clean, proj, current.measurementUnit)
       _isAiLoading.value = false
       val replyMsg =
         res.fold(
@@ -977,6 +1119,16 @@ class PlanCraftViewModel(application: Application) : AndroidViewModel(applicatio
     suggestedObjects: List<LayoutObject>,
     suggestedRoom: RoomConfig?,
   ) {
+    val active = _state.value.activeProject
+    if (active == null) {
+      createProjectFromAi(
+        title = null,
+        category = ProjectCategory.ROOM,
+        suggestedObjects = suggestedObjects,
+        suggestedRoom = suggestedRoom,
+      )
+      return
+    }
     mutateAndPersist(recordUndo = true) { current ->
       val nextRoom = suggestedRoom ?: current.room
       val nextShutter = GeometryEngine.clampShutterToRoom(current.shutter, nextRoom)
@@ -987,6 +1139,7 @@ class PlanCraftViewModel(application: Application) : AndroidViewModel(applicatio
         shutter = nextShutter,
         objects = clampedObjs,
         selectedObjectId = null,
+        spaceSelectedIds = emptySet(),
         hasInteracted = true,
         statusMessage = "Applied AI layout (${clampedObjs.size} items)",
       )
@@ -1024,6 +1177,8 @@ class PlanCraftViewModel(application: Application) : AndroidViewModel(applicatio
         shutter = newProj.shutter,
         objects = newProj.objects,
         selectedObjectId = null,
+        isSpaceViewActive = false,
+        isOverallSpaceActive = false,
         statusMessage = "Created AI project: ${newProj.name}",
       )
     }

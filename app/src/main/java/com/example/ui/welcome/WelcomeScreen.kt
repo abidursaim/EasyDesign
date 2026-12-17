@@ -25,10 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Architecture
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.CompareArrows
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.ViewInAr
+import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -44,7 +41,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -55,7 +51,7 @@ import com.example.ui.theme.VermilionAccent
 @Composable
 fun WelcomeScreen(
   hasExistingProjects: Boolean,
-  onStartWithProjects: () -> Unit,
+  onGoToDashboard: () -> Unit,
   onCreateFirstProject: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -78,37 +74,32 @@ fun WelcomeScreen(
     ) {
       Column(
         modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
       ) {
         Spacer(Modifier.height(4.dp))
 
         // Top studio pill badge
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Surface(
+          shape = RoundedCornerShape(50),
+          color = VermilionAccent.copy(alpha = 0.12f),
+          border = BorderStroke(1.dp, VermilionAccent.copy(alpha = 0.35f)),
         ) {
-          Surface(
-            shape = RoundedCornerShape(50),
-            color = VermilionAccent.copy(alpha = 0.12f),
-            border = BorderStroke(1.dp, VermilionAccent.copy(alpha = 0.35f)),
+          Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
           ) {
-            Row(
-              modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-              Icon(
-                Icons.Default.Architecture,
-                contentDescription = null,
-                tint = VermilionAccent,
-                modifier = Modifier.size(15.dp),
-              )
-              Text(
-                "PlanCraft Studio · v1.2.0",
-                style = MaterialTheme.typography.labelMedium,
-                color = VermilionAccent,
-              )
-            }
+            Icon(
+              Icons.Default.Architecture,
+              contentDescription = null,
+              tint = VermilionAccent,
+              modifier = Modifier.size(15.dp),
+            )
+            Text(
+              "EasyDesign Studio · v1.3.0",
+              style = MaterialTheme.typography.labelMedium,
+              color = VermilionAccent,
+            )
           }
         }
 
@@ -127,81 +118,112 @@ fun WelcomeScreen(
               modifier =
                 Modifier
                   .fillMaxWidth()
-                  .height(148.dp)
+                  .height(142.dp)
                   .background(MaterialTheme.colorScheme.background, RoundedCornerShape(14.dp)),
             )
             Text(
-              "Design Shops, Rooms & Houses with Studio Precision",
+              if (hasExistingProjects) "Design Shops, Rooms & Houses with Studio Precision"
+              else "Start Fresh & Design Your First Space",
               style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
               color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
-              "Draft accurate 2D floor plans, inspect spaces in real-time 3D, check exact furniture clearances, generate AI layouts, and export directly to CAD.",
+              if (hasExistingProjects) {
+                "100% offline-first 2D floor plans and real-time 3D cutaways. Check clearances, estimate costs, export to CAD or PDF, and optionally connect your own AI key."
+              } else {
+                "Start completely offline with zero pre-made clutter and zero bundled accounts or APIs. Follow 3 quick steps to build your layout:"
+              },
               style = MaterialTheme.typography.bodyMedium,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           }
         }
 
-        // 3 Feature Highlights
-        WelcomeFeatureRow(
-          icon = Icons.Default.ViewInAr,
+        // Guided 3-Step Walkthrough
+        WelcomeStepRow(
+          stepNumber = "1",
           accent = VermilionAccent,
-          title = "Synced 2D Blueprint & 3D Model",
+          title = "Set Your Space & Dimensions",
           description =
-            "Snap objects to walls & grids in 2D, resize roll-up shutters interactively, or long-press items in 3D with haptic vibration to reposition.",
+            "Choose Shop, Room, House, Office, or Kitchen, give it a name, and enter your exact width & length.",
         )
-        WelcomeFeatureRow(
-          icon = Icons.Default.CompareArrows,
+        WelcomeStepRow(
+          stepNumber = "2",
           accent = ClearanceGreen,
-          title = "Space View & Multi-Unit Rulers",
+          title = "Place Items Offline (Optional AI)",
           description =
-            "Select one or multiple items in Space View to measure live clearances in ft/in, inches, cm, or meters.",
+            "Tap quick furniture presets or add custom sizes with prices completely offline. Double-tap any item to edit, or optionally add OpenRouter AI.",
         )
-        WelcomeFeatureRow(
-          icon = Icons.Default.AutoAwesome,
+        WelcomeStepRow(
+          stepNumber = "3",
           accent = ClearanceAmber,
-          title = "Free AI Architect, CAD & AES-256 Vault",
+          title = "Inspect 3D Space & Export Cost Sheet",
           description =
-            "Plan spaces using built-in Free AI or your custom OpenRouter/provider API key, export .DXF/.OBJ/.SVG for CAD, and toggle encrypted backups.",
+            "Pinch-zoom 2D, inspect 3D cutaways, measure Space View & Overall Space, and export a 2D Priced Sheet (PNG/PDF) or CAD (.DXF/.OBJ/.SVG).",
         )
       }
 
       Spacer(Modifier.height(12.dp))
 
-      // Bottom CTA buttons
+      // Bottom Guided CTA buttons
       Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
-        Button(
-          onClick = onStartWithProjects,
-          shape = RoundedCornerShape(50),
-          colors = ButtonDefaults.buttonColors(containerColor = VermilionAccent),
-          modifier = Modifier.fillMaxWidth().height(52.dp).testTag("welcome_get_started_button"),
-        ) {
-          Text(
-            if (hasExistingProjects) "Explore Projects Dashboard" else "Start with Starter Projects",
-            style = MaterialTheme.typography.titleSmall,
-            color = Color.White,
-          )
-          Spacer(Modifier.width(8.dp))
-          Icon(
-            Icons.AutoMirrored.Filled.ArrowForward,
-            contentDescription = null,
-            tint = Color.White,
-            modifier = Modifier.size(18.dp),
-          )
-        }
+        if (hasExistingProjects) {
+          Button(
+            onClick = onGoToDashboard,
+            shape = RoundedCornerShape(50),
+            colors = ButtonDefaults.buttonColors(containerColor = VermilionAccent),
+            modifier = Modifier.fillMaxWidth().height(52.dp).testTag("welcome_get_started_button"),
+          ) {
+            Text("Back to Projects Dashboard", style = MaterialTheme.typography.titleSmall, color = Color.White)
+            Spacer(Modifier.width(8.dp))
+            Icon(
+              Icons.AutoMirrored.Filled.ArrowForward,
+              contentDescription = null,
+              tint = Color.White,
+              modifier = Modifier.size(18.dp),
+            )
+          }
 
-        OutlinedButton(
-          onClick = onCreateFirstProject,
-          shape = RoundedCornerShape(50),
-          modifier = Modifier.fillMaxWidth().height(48.dp).testTag("welcome_create_project_button"),
-        ) {
-          Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-          Spacer(Modifier.width(6.dp))
-          Text("Create a Custom Project", style = MaterialTheme.typography.labelLarge)
+          OutlinedButton(
+            onClick = onCreateFirstProject,
+            shape = RoundedCornerShape(50),
+            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("welcome_create_project_button"),
+          ) {
+            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Create a New Project", style = MaterialTheme.typography.labelLarge)
+          }
+        } else {
+          Button(
+            onClick = onCreateFirstProject,
+            shape = RoundedCornerShape(50),
+            colors = ButtonDefaults.buttonColors(containerColor = VermilionAccent),
+            modifier = Modifier.fillMaxWidth().height(52.dp).testTag("welcome_create_project_button"),
+          ) {
+            Icon(Icons.Default.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Create Your First Project", style = MaterialTheme.typography.titleSmall, color = Color.White)
+            Spacer(Modifier.width(6.dp))
+            Icon(
+              Icons.AutoMirrored.Filled.ArrowForward,
+              contentDescription = null,
+              tint = Color.White,
+              modifier = Modifier.size(18.dp),
+            )
+          }
+
+          OutlinedButton(
+            onClick = onGoToDashboard,
+            shape = RoundedCornerShape(50),
+            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("welcome_get_started_button"),
+          ) {
+            Icon(Icons.Default.Dashboard, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Go to Dashboard", style = MaterialTheme.typography.labelLarge)
+          }
         }
       }
     }
@@ -209,8 +231,8 @@ fun WelcomeScreen(
 }
 
 @Composable
-private fun WelcomeFeatureRow(
-  icon: ImageVector,
+private fun WelcomeStepRow(
+  stepNumber: String,
   accent: Color,
   title: String,
   description: String,
@@ -228,12 +250,16 @@ private fun WelcomeFeatureRow(
     ) {
       Surface(
         shape = CircleShape,
-        color = accent.copy(alpha = 0.12f),
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.3f)),
-        modifier = Modifier.size(38.dp),
+        color = accent.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
+        modifier = Modifier.size(36.dp),
       ) {
         Box(contentAlignment = Alignment.Center) {
-          Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(19.dp))
+          Text(
+            stepNumber,
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+            color = accent,
+          )
         }
       }
       Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {

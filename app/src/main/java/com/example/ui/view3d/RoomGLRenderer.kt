@@ -4,11 +4,12 @@ import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import com.example.model.CameraPreset
+import com.example.model.ClearanceGap
 import com.example.model.DoorSwingType
+import com.example.model.EasyDesignState
 import com.example.model.LayoutObject
 import com.example.model.ObjectClearances
 import com.example.model.PairwiseGap
-import com.example.model.PlanCraftState
 import com.example.model.RoomConfig
 import com.example.model.ShutterConfig
 import com.example.model.WallSide
@@ -27,7 +28,7 @@ class RoomGLRenderer(
   private val isDarkThemeProvider: () -> Boolean,
 ) : GLSurfaceView.Renderer {
 
-  @Volatile var state: PlanCraftState = PlanCraftState()
+  @Volatile var state: EasyDesignState = EasyDesignState()
   @Volatile var clearancesMap: Map<String, ObjectClearances> = emptyMap()
   @Volatile var pairwiseGaps: List<PairwiseGap> = emptyList()
 
@@ -258,9 +259,17 @@ class RoomGLRenderer(
       drawBox(cx = ox, cy = cy, cz = oz, sx = sx, sy = sy, sz = sz, fillColor = fill, edgeColor = edge, lit = true, drawEdges = true)
     }
 
-    // 3b. Space View 3D pairwise laser gap lines
-    if (current.isSpaceViewActive && pairwiseGaps.isNotEmpty()) {
-      drawPairwiseGaps3D(pairwiseGaps, room)
+    // 3b. Space View & Overall Space 3D laser gap lines
+    if (current.isSpaceViewActive) {
+      if (current.spaceSelectedIds.size == 1) {
+        clearancesMap[current.spaceSelectedIds.first()]?.let { single ->
+          drawClearances3D(listOf(single), room)
+        }
+      } else if (pairwiseGaps.isNotEmpty()) {
+        drawPairwiseGaps3D(pairwiseGaps, room)
+      }
+    } else if (current.isOverallSpaceActive && clearancesMap.isNotEmpty()) {
+      drawClearances3D(clearancesMap.values, room)
     }
 
     // 4. Shutter / Door opening visual
@@ -619,6 +628,40 @@ class RoomGLRenderer(
       GLES20.glVertexAttribPointer(aPositionLoc, 3, GLES20.GL_FLOAT, false, 12, dynamicLineBuffer)
       GLES20.glLineWidth(5f)
       GLES20.glDrawArrays(GLES20.GL_LINES, 0, 6)
+    }
+  }
+
+  private fun drawClearances3D(clearancesList: Collection<ObjectClearances>, room: RoomConfig) {
+    val rw = room.widthIn / 12f
+    val rl = room.lengthIn / 12f
+    val y = 0.22f
+    Matrix.setIdentityM(modelMatrix, 0)
+    Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
+    GLES20.glUniformMatrix4fv(uMvpLoc, 1, false, mvpMatrix, 0)
+    GLES20.glUniform1i(uUseLightLoc, 0)
+    GLES20.glDisableVertexAttribArray(aNormalLoc)
+    GLES20.glEnableVertexAttribArray(aPositionLoc)
+
+    for (clearances in clearancesList) {
+      for (gap: ClearanceGap in clearances.all) {
+        if (gap.distanceIn <= 0) continue
+        val x1 = gap.startX / 12f - rw / 2f
+        val z1 = gap.startY / 12f - rl / 2f
+        val x2 = gap.endX / 12f - rw / 2f
+        val z2 = gap.endY / 12f - rl / 2f
+        val arr = floatArrayOf(x1, y, z1, x2, y, z2)
+        dynamicLineBuffer.clear()
+        dynamicLineBuffer.put(arr)
+        dynamicLineBuffer.position(0)
+        when {
+          gap.distanceIn >= 30 -> GLES20.glUniform4f(uColorLoc, 0.063f, 0.639f, 0.498f, 0.95f)
+          gap.distanceIn >= 24 -> GLES20.glUniform4f(uColorLoc, 0.851f, 0.467f, 0.024f, 0.95f)
+          else -> GLES20.glUniform4f(uColorLoc, 0.878f, 0.310f, 0.200f, 0.95f)
+        }
+        GLES20.glVertexAttribPointer(aPositionLoc, 3, GLES20.GL_FLOAT, false, 12, dynamicLineBuffer)
+        GLES20.glLineWidth(4f)
+        GLES20.glDrawArrays(GLES20.GL_LINES, 0, 2)
+      }
     }
   }
 

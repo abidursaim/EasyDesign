@@ -53,7 +53,7 @@ private val LightColorScheme =
   )
 
 @Composable
-fun PlanCraftTheme(
+fun EasyDesignTheme(
   darkTheme: Boolean = false,
   content: @Composable () -> Unit,
 ) {

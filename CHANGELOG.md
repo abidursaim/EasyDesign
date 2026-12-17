@@ -1,7 +1,28 @@
 # Changelog
 
-All notable changes to **PlanCraft** are documented in this file.  
+All notable changes to **EasyDesign** are documented in this file.  
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+---
+
+## [1.3.0] - 2026-12-17
+
+### Added & Changed
+- **Full Rebrand to EasyDesign:**
+  - Unified app title, UI themes, storage/backup format headers (`easydesign-*` with seamless read fallback for older workspaces), CAD exports, AI prompts, GitHub Actions APK/Release workflows, and open-source documentation under **EasyDesign**.
+- **100% Offline-First Start & Zero Bundled Credentials:**
+  - Removed all developer API keys, `.env` secret injection, Firebase AI Logic, Firebase App Check, and `google-services.json`.
+  - Users start completely offline with zero pre-created projects and zero required accounts, and can optionally add **OpenRouter** (`openrouter/free` + live `:free` model sync), **Groq**, **OpenAI**, **Together AI**, or local **Ollama / LM Studio** inside **AI Space Architect -> Add Provider**, or remove their key anytime.
+- **Dedicated About EasyDesign Section:**
+  - Added `AboutSheetContent` accessible from both the Dashboard and the Editor Hamburger Menu detailing version info, MIT open-source license, offline/zero-credential privacy guarantees, and quick links to AI Setup, Welcome Guide, and Changelog.
+- **Double-Tap Object -> Maximized Edit Sheet (`2D` & `3D`):**
+  - Double-tapping any object in 2D or 3D (or tapping Tune) opens a full-height Edit bottom sheet with Name, Unit Price, Finish Swatches, `W / D / H / Elev`, Rotate 90°, Copy, Delete, 4-way clearance chips, and a `1"` Nudge pad.
+- **Top-of-Layout `Space View` & `Overall Space` Controls:**
+  - Added prominent top header buttons for **Space View** (0 selected prompt, 1 selected = 4-way surrounding space, 2+ selected = pairwise spacing lines in 2D & 3D) and **Overall Space** (all-layout clearances + exact Room Area, Occupied Footprint, Free Floor Area & %, and Tightest Gap).
+- **Locked 2D Layout Box with Pinch Zoom:**
+  - Locked accidental 1-finger background panning on the 2D canvas while keeping 1-finger object/shutter dragging and smooth 2-finger pinch zoom (`Fit` resets framing).
+- **Price Shortlist & 2D Priced Layout Exporter (`PNG` & `PDF`):**
+  - Added item pricing, selectable currency (`USD`, `INR`, `EUR`, `GBP`, `BDT`, `JPY`, or custom symbol), grand total summary, and **Get 2D Layout with Full Price** export/share as high-resolution **PNG** or **A4 PDF**.
 
 ---
 
@@ -13,13 +34,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   - Added `.github/workflows/build-apk.yml` to run unit tests, generate an installable `.apk`, upload build artifacts, and publish directly to **GitHub Releases**.
   - Updated `.github/workflows/android-ci.yml` to provision an ephemeral CI debug keystore when needed.
 - **Architectural Welcome Screen (`WelcomeScreen`):**
-  - First-launch guide introducing 2D/3D drafting, Space View clearances, AI Architect, CAD export, and Encrypted Vault—re-accessible anytime from Dashboard or Editor menus.
+  - First-launch guide introducing 2D/3D drafting, Space View clearances, Optional AI, CAD export, and Encrypted Vault—re-accessible anytime from Dashboard or Editor menus.
 - **Multi-Project Dashboard (`DashboardScreen`) & Adaptive Navigation:**
   - Google Photos–style **translucent floating pill bottom navigation bar** (`Projects`, `AI`, `Vault`, `Tools/More`) on the Dashboard that smoothly transitions into the **top-right Hamburger Menu (`≡`)** while working inside the 2D/3D Workspace.
   - Shop, Room, House, Office, and Kitchen project categories with live mini architectural blueprint previews, search, filter chips, rename, duplicate, and CAD export actions.
-  - Removed the minimum-one-project lock so every project can be deleted cleanly, displaying **Start with Starter Projects** and **Create New Project** actions on empty workspaces.
+  - Starts with an empty guided workspace so users create their first project cleanly.
 - **AI Space Architect (`AiClient`, `AiAssistantSheet`):**
-  - **Zero-Key Built-in Free AI Default** powered by Firebase AI Logic (`gemini-4-hydrogen` with automatic `gemini-3.5-flash-lite` failover) + App Check so downloaded APKs work immediately without user API key setup.
   - Full support for **OpenRouter Free** (`openrouter/free` + **Sync Live List** for active `:free` models) and **Custom Providers** (`Groq`, `OpenAI`, `Together AI`, `Ollama`, or custom `/v1/chat/completions` endpoint with your own API key), plus an interactive in-app **Setup Manual**.
 - **Toggleable Encrypted Backup Center (`BackupCrypto`, `BackupCenterSheet`):**
   - Switch **AES-256-GCM + PBKDF2WithHmacSHA256** (`120,000` iterations) ON or OFF across **4 backup methods**: Device File Export (SAF), Share Sheet (`FileProvider`), Local Device Snapshot Vault, and Clipboard Copy/Paste.

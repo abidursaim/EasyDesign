@@ -39,12 +39,6 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      - name: Create local .env from .env.example if missing
-        run: |
-          if [ ! -f .env ] && [ -f .env.example ]; then
-            cp .env.example .env
-          fi
-
       - name: Run JVM unit tests
         run: ./gradlew :app:testDebugUnitTest --tests "com.example.GeometryEngineTest"
 
@@ -67,24 +61,24 @@ jobs:
             echo "$KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
             export KEYSTORE_PATH="${{ github.workspace }}/my-upload-key.jks"
             ./gradlew assembleRelease
-            cp app/build/outputs/apk/release/app-release.apk "release-apks/PlanCraft-v${{ steps.meta.outputs.version_name }}-release.apk"
+            cp app/build/outputs/apk/release/app-release.apk "release-apks/EasyDesign-v${{ steps.meta.outputs.version_name }}-release.apk"
           else
             ./gradlew assembleDebug
-            cp app/build/outputs/apk/debug/app-debug.apk "release-apks/PlanCraft-v${{ steps.meta.outputs.version_name }}.apk"
+            cp app/build/outputs/apk/debug/app-debug.apk "release-apks/EasyDesign-v${{ steps.meta.outputs.version_name }}.apk"
           fi
           ls -lh release-apks/
 
       - name: Upload APK build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: PlanCraft-v${{ steps.meta.outputs.version_name }}-APK
+          name: EasyDesign-v${{ steps.meta.outputs.version_name }}-APK
           path: release-apks/*.apk
 
       - name: Publish GitHub Release with Installable APK
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || steps.meta.outputs.tag_name }}
-          name: PlanCraft ${{ steps.meta.outputs.tag_name }}
+          name: EasyDesign ${{ steps.meta.outputs.tag_name }}
           files: release-apks/*.apk
           generate_release_notes: true
           make_latest: true

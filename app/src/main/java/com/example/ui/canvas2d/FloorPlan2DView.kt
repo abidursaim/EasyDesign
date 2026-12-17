@@ -10,7 +10,6 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
-import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -61,11 +60,11 @@ import com.example.model.ClearanceGap
 import com.example.model.ClearanceMode
 import com.example.model.Direction
 import com.example.model.DoorSwingType
+import com.example.model.EasyDesignState
 import com.example.model.LayoutObject
 import com.example.model.MeasurementUnit
 import com.example.model.ObjectClearances
 import com.example.model.PairwiseGap
-import com.example.model.PlanCraftState
 import com.example.model.RoomConfig
 import com.example.model.ShutterConfig
 import com.example.model.UnitFormat
@@ -81,10 +80,11 @@ import kotlin.math.roundToInt
 
 @Composable
 fun FloorPlan2DView(
-  state: PlanCraftState,
+  state: EasyDesignState,
   clearancesMap: Map<String, ObjectClearances>,
   pairwiseGaps: List<PairwiseGap>,
   onSelectObject: (String?) -> Unit,
+  onDoubleTapObject: (String) -> Unit,
   onBeginDrag: () -> Unit,
   onMoveObject: (String, Int, Int) -> Unit,
   onUpdateShutter: ((ShutterConfig) -> ShutterConfig) -> Unit,
@@ -96,6 +96,7 @@ fun FloorPlan2DView(
 ) {
   val colorScheme = MaterialTheme.colorScheme
   val latestState by rememberUpdatedState(state)
+  val latestOnDoubleTap by rememberUpdatedState(onDoubleTapObject)
 
   var canvasSize by remember { mutableStateOf(IntSize.Zero) }
   var scalePxPerIn by remember { mutableFloatStateOf(4f) }
@@ -199,6 +200,10 @@ fun FloorPlan2DView(
           .testTag("floor_plan_2d_canvas")
           .onSizeChanged { newSize -> canvasSize = newSize }
           .pointerInput(Unit) {
+            var lastTapTimeMs = 0L
+            var lastTapObjId: String? = null
+            var lastTapPos = Offset.Zero
+
             awaitEachGesture {
               val firstDown = awaitFirstDown(requireUnconsumed = false)
               val downScreen = firstDown.position
@@ -268,14 +273,26 @@ fun FloorPlan2DView(
                   if (dragStarted) {
                     onDraggingChanged(false)
                   }
-                  if (
-                    draggingObjId == null &&
-                      shutterDragMode == 0 &&
-                      hitObj == null &&
-                      !isMultiTouch &&
-                      totalDragPx.getDistance() < 12f
-                  ) {
-                    onSelectObject(null)
+                  if (shutterDragMode == 0 && !isMultiTouch && totalDragPx.getDistance() < 14f) {
+                    if (hitObj == null) {
+                      onSelectObject(null)
+                      lastTapObjId = null
+                    } else if (!isSpaceMode) {
+                      val now = System.currentTimeMillis()
+                      if (
+                        hitObj.id == lastTapObjId &&
+                          (now - lastTapTimeMs) <= 340L &&
+                          (downScreen - lastTapPos).getDistance() < 64f
+                      ) {
+                        lastTapObjId = null
+                        lastTapTimeMs = 0L
+                        latestOnDoubleTap(hitObj.id)
+                      } else {
+                        lastTapObjId = hitObj.id
+                        lastTapTimeMs = now
+                        lastTapPos = downScreen
+                      }
+                    }
                   }
                   break
                 }
@@ -290,17 +307,17 @@ fun FloorPlan2DView(
                     onDraggingChanged(false)
                     dragStarted = false
                   }
+                  // 2-finger pinch zoom allowed; layout box remains locked against 1-finger move
                   val zoomChange = event.calculateZoom()
-                  val panChange = event.calculatePan()
                   val centroid = event.calculateCentroid()
-                  if (zoomChange != 1f || panChange != Offset.Zero) {
+                  if (zoomChange != 1f) {
                     val oldScale = scalePxPerIn
                     val newScale = (oldScale * zoomChange).coerceIn(1.2f, 36f)
                     val factor = newScale / oldScale
                     panOffset =
                       Offset(
-                        x = centroid.x - (centroid.x - panOffset.x) * factor + panChange.x,
-                        y = centroid.y - (centroid.y - panOffset.y) * factor + panChange.y,
+                        x = centroid.x - (centroid.x - panOffset.x) * factor,
+                        y = centroid.y - (centroid.y - panOffset.y) * factor,
                       )
                     scalePxPerIn = newScale
                   }
@@ -413,9 +430,6 @@ fun FloorPlan2DView(
                       snapGuideY = matchedY
                       onMoveObject(draggingObjId!!, finalX, finalY)
                     }
-                    change.consume()
-                  } else if (delta != Offset.Zero) {
-                    panOffset += delta
                     change.consume()
                   }
                 }
@@ -567,7 +581,7 @@ fun FloorPlan2DView(
         )
       }
 
-      // 8. Space View Pairwise Gaps OR Live Spacing & Clearance Overlay
+      // 8. Space View (1 item = 4-way clearance; 2+ items = pairwise gaps) OR Overall Space OR Clearance Overlay
       if (state.isSpaceViewActive) {
         if (state.spaceSelectedIds.size == 1) {
           val onlyId = state.spaceSelectedIds.first()
@@ -588,6 +602,19 @@ fun FloorPlan2DView(
             origin = origin,
             s = s,
             unit = state.measurementUnit,
+            badgeBgPaint = badgeBgPaint,
+            textPaint = textPaint,
+          )
+        }
+      } else if (state.isOverallSpaceActive) {
+        for (obj in state.objects) {
+          val clearances = clearancesMap[obj.id] ?: continue
+          drawClearancesOverlay(
+            clearances = clearances,
+            origin = origin,
+            s = s,
+            unit = state.measurementUnit,
+            compact = state.objects.size > 2,
             badgeBgPaint = badgeBgPaint,
             textPaint = textPaint,
           )

@@ -4,11 +4,13 @@ import com.example.model.ClearanceGap
 import com.example.model.Direction
 import com.example.model.LayoutObject
 import com.example.model.ObjectClearances
+import com.example.model.OverallSpaceMetrics
 import com.example.model.RoomConfig
 import com.example.model.ShutterConfig
 import com.example.model.WallSide
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 object GeometryEngine {
 
@@ -276,5 +278,73 @@ object GeometryEngine {
       }
     }
     return result
+  }
+
+  fun computeOverallSpaceMetrics(
+    objects: List<LayoutObject>,
+    room: RoomConfig,
+    clearancesMap: Map<String, ObjectClearances>,
+  ): OverallSpaceMetrics {
+    val rw = room.widthIn.coerceAtLeast(1)
+    val rl = room.lengthIn.coerceAtLeast(1)
+    val totalAreaSqIn = rw * rl
+
+    // Compute exact 2D floor footprint union via scanline interval merge (handles overlaps cleanly)
+    var occupiedAreaSqIn = 0
+    if (objects.isNotEmpty()) {
+      val intervals = ArrayList<Pair<Int, Int>>(objects.size)
+      for (y in 0 until rl) {
+        intervals.clear()
+        for (obj in objects) {
+          if (obj.yIn <= y && obj.bottomIn > y) {
+            val sX = obj.xIn.coerceIn(0, rw)
+            val eX = obj.rightIn.coerceIn(0, rw)
+            if (eX > sX) {
+              intervals.add(sX to eX)
+            }
+          }
+        }
+        if (intervals.isEmpty()) continue
+        intervals.sortBy { it.first }
+        var curStart = intervals[0].first
+        var curEnd = intervals[0].second
+        for (i in 1 until intervals.size) {
+          val (s, e) = intervals[i]
+          if (s <= curEnd) {
+            if (e > curEnd) curEnd = e
+          } else {
+            occupiedAreaSqIn += (curEnd - curStart)
+            curStart = s
+            curEnd = e
+          }
+        }
+        occupiedAreaSqIn += (curEnd - curStart)
+      }
+    }
+
+    occupiedAreaSqIn = occupiedAreaSqIn.coerceIn(0, totalAreaSqIn)
+    val freeAreaSqIn = (totalAreaSqIn - occupiedAreaSqIn).coerceAtLeast(0)
+    val freePercent =
+      ((freeAreaSqIn.toDouble() / totalAreaSqIn.toDouble()) * 100.0)
+        .roundToInt()
+        .coerceIn(0, 100)
+
+    val tightestGapIn =
+      clearancesMap.values
+        .flatMap { it.all }
+        .map { it.distanceIn }
+        .filter { it > 0 }
+        .minOrNull()
+
+    val overlapCount = clearancesMap.values.count { it.hasOverlap }
+
+    return OverallSpaceMetrics(
+      totalAreaSqIn = totalAreaSqIn,
+      occupiedAreaSqIn = occupiedAreaSqIn,
+      freeAreaSqIn = freeAreaSqIn,
+      freePercent = freePercent,
+      tightestGapIn = tightestGapIn,
+      overlapCount = overlapCount,
+    )
   }
 }

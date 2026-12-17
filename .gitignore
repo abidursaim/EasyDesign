@@ -18,4 +18,5 @@ local.properties
 debug.keystore
 *.jks
 *.pcbak
+*.edbak
 .android-preview/

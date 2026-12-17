@@ -43,6 +43,8 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CompareArrows
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.SpaceDashboard
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -66,6 +68,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -80,43 +83,46 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.data.CadFormat
-import com.example.data.CadScaleUnit
 import com.example.model.AppScreen
 import com.example.model.DefaultData
+import com.example.model.EasyDesignState
 import com.example.model.MeasurementUnit
 import com.example.model.ObjectClearances
 import com.example.model.ObjectPreset
+import com.example.model.OverallSpaceMetrics
 import com.example.model.PairwiseGap
-import com.example.model.PlanCraftState
 import com.example.model.UnitFormat
 import com.example.model.ViewMode
 import com.example.ui.canvas2d.FloorPlan2DView
 import com.example.ui.components.TopRightHamburgerDrawer
 import com.example.ui.dashboard.DashboardScreen
+import com.example.ui.panels.AboutSheetContent
 import com.example.ui.panels.AiAssistantSheetContent
 import com.example.ui.panels.BackupCenterSheetContent
 import com.example.ui.panels.CadExportSheetContent
 import com.example.ui.panels.ChangelogDialog
 import com.example.ui.panels.ContextualInspectorCard
+import com.example.ui.panels.MaximizedObjectEditSheetContent
 import com.example.ui.panels.PresetsAndCustomPanel
+import com.example.ui.panels.PriceShortlistSheetContent
 import com.example.ui.panels.RoomSetupPanel
 import com.example.ui.theme.ClearanceAmber
 import com.example.ui.theme.ClearanceGreen
 import com.example.ui.theme.ClearanceRed
-import com.example.ui.theme.PlanCraftTheme
+import com.example.ui.theme.EasyDesignTheme
 import com.example.ui.theme.VermilionAccent
 import com.example.ui.view3d.Room3DView
 import com.example.ui.welcome.WelcomeScreen
-import com.example.viewmodel.PlanCraftViewModel
+import com.example.viewmodel.EasyDesignViewModel
 import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PlanCraftApp(viewModel: PlanCraftViewModel = viewModel()) {
+fun EasyDesignApp(viewModel: EasyDesignViewModel = viewModel()) {
   val state by viewModel.state.collectAsStateWithLifecycle()
   val clearancesMap by viewModel.clearancesMap.collectAsStateWithLifecycle()
   val pairwiseGaps by viewModel.pairwiseGaps.collectAsStateWithLifecycle()
+  val overallSpaceMetrics by viewModel.overallSpaceMetrics.collectAsStateWithLifecycle()
   val aiConfig by viewModel.aiConfig.collectAsStateWithLifecycle()
   val aiMessages by viewModel.aiMessages.collectAsStateWithLifecycle()
   val isAiLoading by viewModel.isAiLoading.collectAsStateWithLifecycle()
@@ -135,32 +141,42 @@ fun PlanCraftApp(viewModel: PlanCraftViewModel = viewModel()) {
   var showBackupModal by remember { mutableStateOf(false) }
   var cadTargetProjectId by remember { mutableStateOf<String?>(null) }
   var showCadModal by remember { mutableStateOf(false) }
+  var priceTargetProjectId by remember { mutableStateOf<String?>(null) }
+  var showPriceShortlistModal by remember { mutableStateOf(false) }
   var showChangelogDialog by remember { mutableStateOf(false) }
+  var showAboutModal by remember { mutableStateOf(false) }
   var showUnitMenu by remember { mutableStateOf(false) }
-  var openCreateProjectTrigger by remember { mutableStateOf(0) }
+  var openCreateProjectTrigger by remember { mutableIntStateOf(0) }
 
-  var isInspectorExpanded by remember { mutableStateOf(false) }
+  // Double-tap / Tune button maximized Edit Modal Sheet
+  var maximizedEditObjectId by remember { mutableStateOf<String?>(null) }
   var isDraggingObject by remember { mutableStateOf(false) }
 
   // Pending payloads for SAF CreateDocument launchers & encrypted restore prompt
   var pendingSaveContent by remember { mutableStateOf<String?>(null) }
+  var pendingSaveBytes by remember { mutableStateOf<ByteArray?>(null) }
   var pendingEncryptedRestoreText by remember { mutableStateOf<String?>(null) }
 
-  LaunchedEffect(state.selectedObjectId) {
-    isInspectorExpanded = false
-  }
   LaunchedEffect(isDraggingObject) {
-    if (isDraggingObject) isInspectorExpanded = false
+    if (isDraggingObject) maximizedEditObjectId = null
+  }
+  LaunchedEffect(state.objects) {
+    val editId = maximizedEditObjectId
+    if (editId != null && state.objects.none { it.id == editId }) {
+      maximizedEditObjectId = null
+    }
   }
 
   val saveFileLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri: Uri? ->
-      val content = pendingSaveContent
+      val textPayload = pendingSaveContent
+      val bytePayload = pendingSaveBytes
       pendingSaveContent = null
-      if (uri != null && content != null) {
+      pendingSaveBytes = null
+      if (uri != null && (textPayload != null || bytePayload != null)) {
         runCatching {
           context.contentResolver.openOutputStream(uri)?.use { out ->
-            out.write(content.toByteArray(Charsets.UTF_8))
+            out.write(bytePayload ?: textPayload!!.toByteArray(Charsets.UTF_8))
           }
         }.onSuccess {
           viewModel.showMessage("Saved file successfully")
@@ -190,11 +206,16 @@ fun PlanCraftApp(viewModel: PlanCraftViewModel = viewModel()) {
       }
     }
 
-  fun shareCachedFile(filename: String, mimeType: String, content: String, chooserTitle: String) {
+  fun shareCachedBytes(
+    filename: String,
+    mimeType: String,
+    bytes: ByteArray,
+    chooserTitle: String,
+  ) {
     runCatching {
       val dir = File(context.cacheDir, "backups").apply { mkdirs() }
       val file = File(dir, filename)
-      file.writeText(content)
+      file.writeBytes(bytes)
       val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
       val intent =
         Intent(Intent.ACTION_SEND).apply {
@@ -207,6 +228,10 @@ fun PlanCraftApp(viewModel: PlanCraftViewModel = viewModel()) {
     }.onFailure {
       viewModel.showMessage("Share failed: ${it.message}")
     }
+  }
+
+  fun shareCachedFile(filename: String, mimeType: String, content: String, chooserTitle: String) {
+    shareCachedBytes(filename, mimeType, content.toByteArray(Charsets.UTF_8), chooserTitle)
   }
 
   LaunchedEffect(state.statusMessage) {
@@ -226,7 +251,10 @@ fun PlanCraftApp(viewModel: PlanCraftViewModel = viewModel()) {
       !showAiModal &&
       !showBackupModal &&
       !showCadModal &&
-      !showChangelogDialog
+      !showPriceShortlistModal &&
+      maximizedEditObjectId == null &&
+      !showChangelogDialog &&
+      !showAboutModal
   ) {
     BackHandler { viewModel.navigateToDashboard() }
   }
@@ -246,7 +274,7 @@ fun PlanCraftApp(viewModel: PlanCraftViewModel = viewModel()) {
     )
   }
 
-  PlanCraftTheme(darkTheme = state.isDarkTheme) {
+  EasyDesignTheme(darkTheme = state.isDarkTheme) {
     Box(modifier = Modifier.fillMaxSize()) {
       Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -266,11 +294,19 @@ fun PlanCraftApp(viewModel: PlanCraftViewModel = viewModel()) {
               measurementUnit = state.measurementUnit,
               viewMode = state.viewMode,
               isSpaceViewActive = state.isSpaceViewActive,
+              isOverallSpaceActive = state.isOverallSpaceActive,
+              totalPrice = state.objects.sumOf { it.price },
+              currencySymbol = state.activeCurrencySymbol,
               showUnitMenu = showUnitMenu,
               onBackToDashboard = viewModel::navigateToDashboard,
               onOpenRoomModal = { showRoomModal = true },
               onSetViewMode = viewModel::setViewMode,
               onToggleSpaceView = viewModel::toggleSpaceView,
+              onToggleOverallSpace = viewModel::toggleOverallSpace,
+              onOpenPriceShortlist = {
+                priceTargetProjectId = state.activeProjectId
+                showPriceShortlistModal = true
+              },
               onToggleUnitMenu = { showUnitMenu = !showUnitMenu },
               onDismissUnitMenu = { showUnitMenu = false },
               onSelectUnit = { unit ->
@@ -286,7 +322,7 @@ fun PlanCraftApp(viewModel: PlanCraftViewModel = viewModel()) {
           AppScreen.WELCOME -> {
             WelcomeScreen(
               hasExistingProjects = state.projects.isNotEmpty(),
-              onStartWithProjects = { viewModel.completeWelcome(withStarters = true) },
+              onGoToDashboard = { viewModel.completeWelcome(withStarters = false) },
               onCreateFirstProject = {
                 viewModel.completeWelcome(withStarters = false)
                 openCreateProjectTrigger++
@@ -299,6 +335,7 @@ fun PlanCraftApp(viewModel: PlanCraftViewModel = viewModel()) {
               projects = state.projects,
               activeProjectId = state.activeProjectId,
               measurementUnit = state.measurementUnit,
+              activeCurrencySymbol = state.activeCurrencySymbol,
               isDarkTheme = state.isDarkTheme,
               encryptionEnabled = encryptionEnabled,
               openCreateDialogTrigger = openCreateProjectTrigger,
@@ -314,139 +351,179 @@ fun PlanCraftApp(viewModel: PlanCraftViewModel = viewModel()) {
                 cadTargetProjectId = id
                 showCadModal = true
               },
+              onOpenPriceShortlistProject = { id ->
+                priceTargetProjectId = id
+                showPriceShortlistModal = true
+              },
               onOpenAiAssistant = { showAiModal = true },
               onOpenBackupCenter = { showBackupModal = true },
               onSelectUnit = viewModel::setMeasurementUnit,
               onToggleTheme = viewModel::toggleTheme,
               onOpenWelcomeGuide = viewModel::openWelcomeGuide,
               onOpenChangelog = { showChangelogDialog = true },
+              onOpenAbout = { showAboutModal = true },
               modifier = Modifier.fillMaxSize().padding(innerPadding),
             )
           }
           AppScreen.EDITOR -> {
-          BoxWithConstraints(
-            modifier = Modifier.fillMaxSize().padding(innerPadding),
-          ) {
-            val isWide = maxWidth >= 720.dp
-            val isSplitSideBySide = maxWidth >= 660.dp
-
-            WorkspaceViewports(
-              viewMode = state.viewMode,
-              isSplitSideBySide = isSplitSideBySide,
-              state = state,
-              clearancesMap = clearancesMap,
-              pairwiseGaps = pairwiseGaps,
-              viewModel = viewModel,
-              onDraggingChanged = { dragging -> isDraggingObject = dragging },
-            )
-
-            // Minimized Contextual Inspector (hidden in Space View or when nothing selected)
-            AnimatedVisibility(
-              visible = selectedObject != null && !state.isSpaceViewActive,
-              enter = fadeIn(tween(150)) + slideInVertically(tween(150)) { it / 6 },
-              exit = fadeOut(tween(150)) + slideOutVertically(tween(150)) { it / 6 },
-              modifier =
-                if (isWide) {
-                  Modifier.align(Alignment.TopEnd).padding(12.dp).width(320.dp)
-                } else {
-                  Modifier.align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(start = 12.dp, end = 12.dp, bottom = 78.dp)
-                    .widthIn(max = 520.dp)
-                },
+            BoxWithConstraints(
+              modifier = Modifier.fillMaxSize().padding(innerPadding),
             ) {
-              if (selectedObject != null) {
-                ContextualInspectorCard(
-                  obj = selectedObject,
-                  room = state.room,
-                  clearances = clearancesMap[selectedObject.id],
-                  measurementUnit = state.measurementUnit,
-                  isCompactPhone = !isWide,
-                  isExpanded = isInspectorExpanded,
-                  isDragging = isDraggingObject,
-                  onToggleExpanded = { isInspectorExpanded = !isInspectorExpanded },
-                  onClose = { viewModel.selectObject(null) },
-                  onUpdateObject = viewModel::updateObject,
-                  onRotate90 = viewModel::rotateObject90,
-                  onDuplicate = viewModel::duplicateObject,
-                  onDelete = viewModel::deleteObject,
-                  onNudge = viewModel::nudgeSelected,
-                  modifier = Modifier.fillMaxWidth().testTag("contextual_inspector"),
-                )
-              }
-            }
+              val isWide = maxWidth >= 720.dp
+              val isSplitSideBySide = maxWidth >= 660.dp
 
-            // Space View Floating Multi-Select Readout Card
-            AnimatedVisibility(
-              visible = state.isSpaceViewActive,
-              enter = fadeIn(tween(150)) + slideInVertically(tween(150)) { it / 6 },
-              exit = fadeOut(tween(150)) + slideOutVertically(tween(150)) { it / 6 },
-              modifier =
-                Modifier.align(Alignment.BottomCenter)
-                  .navigationBarsPadding()
-                  .padding(start = 12.dp, end = 12.dp, bottom = 78.dp)
-                  .widthIn(max = 540.dp),
-            ) {
-              SpaceViewReadoutBar(
-                selectedCount = state.spaceSelectedIds.size,
+              WorkspaceViewports(
+                viewMode = state.viewMode,
+                isSplitSideBySide = isSplitSideBySide,
+                state = state,
+                clearancesMap = clearancesMap,
                 pairwiseGaps = pairwiseGaps,
-                unit = state.measurementUnit,
-                onClearSelection = viewModel::clearSpaceSelection,
-                onExitSpaceView = viewModel::toggleSpaceView,
+                viewModel = viewModel,
+                onDoubleTapObject = { id ->
+                  viewModel.selectObject(id)
+                  maximizedEditObjectId = id
+                },
+                onDraggingChanged = { dragging -> isDraggingObject = dragging },
               )
-            }
 
-            // Bottom Quick-Add Dock + Onboarding Hint
-            Column(
-              modifier =
-                Modifier.align(Alignment.BottomCenter)
-                  .navigationBarsPadding()
-                  .padding(horizontal = 12.dp, vertical = 12.dp),
-              horizontalAlignment = Alignment.CenterHorizontally,
-              verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
+              // Minimized Contextual Pill (tap or double-tap object to open maximized Edit Sheet)
               AnimatedVisibility(
-                visible = !state.hasInteracted && selectedObject == null && !state.isSpaceViewActive,
-                enter = fadeIn(tween(150)),
-                exit = fadeOut(tween(150)),
+                visible =
+                  selectedObject != null &&
+                    !state.isSpaceViewActive &&
+                    !state.isOverallSpaceActive &&
+                    maximizedEditObjectId == null,
+                enter = fadeIn(tween(150)) + slideInVertically(tween(150)) { it / 6 },
+                exit = fadeOut(tween(150)) + slideOutVertically(tween(150)) { it / 6 },
+                modifier =
+                  if (isWide) {
+                    Modifier.align(Alignment.TopEnd).padding(12.dp).width(340.dp)
+                  } else {
+                    Modifier.align(Alignment.BottomCenter)
+                      .navigationBarsPadding()
+                      .padding(start = 12.dp, end = 12.dp, bottom = 78.dp)
+                      .widthIn(max = 520.dp)
+                  },
               ) {
-                Surface(
-                  shape = RoundedCornerShape(50),
-                  color = MaterialTheme.colorScheme.surface,
-                  border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                ) {
-                  Row(
-                    modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                  ) {
-                    Text(
-                      "Tap + below to add items, drag shutter handles, or open ≡ menu for AI & CAD",
-                      style = MaterialTheme.typography.bodySmall,
-                      color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    IconButton(
-                      onClick = viewModel::dismissOnboardingHint,
-                      modifier = Modifier.size(32.dp),
-                    ) {
-                      Icon(
-                        Icons.Default.Close,
-                        contentDescription = "Dismiss hint",
-                        modifier = Modifier.size(14.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                      )
-                    }
-                  }
+                if (selectedObject != null) {
+                  ContextualInspectorCard(
+                    obj = selectedObject,
+                    measurementUnit = state.measurementUnit,
+                    currencySymbol = state.activeCurrencySymbol,
+                    isDragging = isDraggingObject,
+                    onOpenMaximizedEdit = { maximizedEditObjectId = selectedObject.id },
+                    onClose = { viewModel.selectObject(null) },
+                    onRotate90 = viewModel::rotateObject90,
+                    modifier = Modifier.fillMaxWidth().testTag("contextual_inspector"),
+                  )
                 }
               }
 
-              FloatingActionDock(
-                presets = quickDockPresets,
-                onQuickAdd = viewModel::addObjectFromPreset,
-                onOpenCustom = { showCustomModal = true },
-              )
+              // Space View Floating Multi-Select Readout Card
+              AnimatedVisibility(
+                visible = state.isSpaceViewActive,
+                enter = fadeIn(tween(150)) + slideInVertically(tween(150)) { it / 6 },
+                exit = fadeOut(tween(150)) + slideOutVertically(tween(150)) { it / 6 },
+                modifier =
+                  Modifier.align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(start = 12.dp, end = 12.dp, bottom = 78.dp)
+                    .widthIn(max = 560.dp),
+              ) {
+                val singleClearances =
+                  if (state.spaceSelectedIds.size == 1) clearancesMap[state.spaceSelectedIds.first()]
+                  else null
+                SpaceViewReadoutBar(
+                  selectedCount = state.spaceSelectedIds.size,
+                  singleClearances = singleClearances,
+                  pairwiseGaps = pairwiseGaps,
+                  unit = state.measurementUnit,
+                  onClearSelection = viewModel::clearSpaceSelection,
+                  onExitSpaceView = viewModel::toggleSpaceView,
+                )
+              }
+
+              // Overall Space Summary Readout Card
+              AnimatedVisibility(
+                visible = state.isOverallSpaceActive,
+                enter = fadeIn(tween(150)) + slideInVertically(tween(150)) { it / 6 },
+                exit = fadeOut(tween(150)) + slideOutVertically(tween(150)) { it / 6 },
+                modifier =
+                  Modifier.align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(start = 12.dp, end = 12.dp, bottom = 78.dp)
+                    .widthIn(max = 560.dp),
+              ) {
+                OverallSpaceReadoutBar(
+                  metrics = overallSpaceMetrics,
+                  objectCount = state.objects.size,
+                  unit = state.measurementUnit,
+                  onExitOverallSpace = viewModel::toggleOverallSpace,
+                )
+              }
+
+              // Bottom Quick-Add Dock + Onboarding Hint
+              Column(
+                modifier =
+                  Modifier.align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                AnimatedVisibility(
+                  visible =
+                    (state.objects.isEmpty() || !state.hasInteracted) &&
+                      selectedObject == null &&
+                      !state.isSpaceViewActive &&
+                      !state.isOverallSpaceActive,
+                  enter = fadeIn(tween(150)),
+                  exit = fadeOut(tween(150)),
+                ) {
+                  Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                  ) {
+                    Row(
+                      modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                      Text(
+                        if (state.objects.isEmpty()) {
+                          "Room is ready! Tap a preset below or '+ Custom' to add your first item."
+                        } else {
+                          "Double-tap any item to edit, pinch 2 fingers to zoom, or use Space / Price above"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f, fill = false),
+                      )
+                      if (state.objects.isNotEmpty()) {
+                        IconButton(
+                          onClick = viewModel::dismissOnboardingHint,
+                          modifier = Modifier.size(32.dp),
+                        ) {
+                          Icon(
+                            Icons.Default.Close,
+                            contentDescription = "Dismiss hint",
+                            modifier = Modifier.size(14.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                          )
+                        }
+                      }
+                    }
+                  }
+                }
+
+                FloatingActionDock(
+                  presets = quickDockPresets,
+                  onQuickAdd = viewModel::addObjectFromPreset,
+                  onOpenCustom = { showCustomModal = true },
+                )
+              }
             }
-          }
           }
         }
       }
@@ -455,10 +532,11 @@ fun PlanCraftApp(viewModel: PlanCraftViewModel = viewModel()) {
       TopRightHamburgerDrawer(
         visible = showHamburgerMenu,
         currentScreen = state.currentScreen,
-        activeProjectName = state.activeProject?.name ?: "PlanCraft",
+        activeProjectName = state.activeProject?.name ?: "EasyDesign",
         measurementUnit = state.measurementUnit,
         clearanceMode = state.clearanceMode,
         isSpaceViewActive = state.isSpaceViewActive,
+        isOverallSpaceActive = state.isOverallSpaceActive,
         isDarkTheme = state.isDarkTheme,
         encryptionEnabled = encryptionEnabled,
         canUndo = state.canUndo,
@@ -473,9 +551,15 @@ fun PlanCraftApp(viewModel: PlanCraftViewModel = viewModel()) {
           cadTargetProjectId = state.activeProjectId
           showCadModal = true
         },
+        onOpenPriceShortlist = {
+          priceTargetProjectId = state.activeProjectId
+          showPriceShortlistModal = true
+        },
         onOpenWelcomeGuide = viewModel::openWelcomeGuide,
         onOpenChangelog = { showChangelogDialog = true },
+        onOpenAbout = { showAboutModal = true },
         onToggleSpaceView = viewModel::toggleSpaceView,
+        onToggleOverallSpace = viewModel::toggleOverallSpace,
         onSelectClearanceMode = viewModel::setClearanceMode,
         onSelectUnit = viewModel::setMeasurementUnit,
         onToggleTheme = viewModel::toggleTheme,
@@ -485,6 +569,77 @@ fun PlanCraftApp(viewModel: PlanCraftViewModel = viewModel()) {
         onClearRoom = viewModel::clearRoomObjects,
         onResetStarter = viewModel::resetToStarterRoom,
       )
+    }
+
+    // Maximized Object Edit Modal Sheet (Double-Tap in 2D/3D or Tap Tune)
+    val editObj = maximizedEditObjectId?.let { id -> state.objects.find { it.id == id } }
+    if (editObj != null) {
+      BackHandler { maximizedEditObjectId = null }
+      ModalBottomSheet(
+        onDismissRequest = { maximizedEditObjectId = null },
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surface,
+      ) {
+        MaximizedObjectEditSheetContent(
+          obj = editObj,
+          room = state.room,
+          clearances = clearancesMap[editObj.id],
+          measurementUnit = state.measurementUnit,
+          currencySymbol = state.activeCurrencySymbol,
+          onUpdateObject = viewModel::updateObject,
+          onUpdatePrice = viewModel::updateObjectPrice,
+          onRotate90 = viewModel::rotateObject90,
+          onDuplicate = viewModel::duplicateObject,
+          onDelete = viewModel::deleteObject,
+          onNudge = viewModel::nudgeSelected,
+          onClose = { maximizedEditObjectId = null },
+        )
+      }
+    }
+
+    // Price Shortlist & 2D Priced Layout Exporter Modal
+    if (showPriceShortlistModal) {
+      val targetProject =
+        state.projects.find { it.id == priceTargetProjectId } ?: state.activeProject
+      if (targetProject != null) {
+        BackHandler { showPriceShortlistModal = false }
+        ModalBottomSheet(
+          onDismissRequest = { showPriceShortlistModal = false },
+          sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+          containerColor = MaterialTheme.colorScheme.surface,
+        ) {
+          PriceShortlistSheetContent(
+            project = targetProject,
+            currency = state.currency,
+            customCurrencySymbol = state.customCurrencySymbol,
+            activeCurrencySymbol = state.activeCurrencySymbol,
+            unit = state.measurementUnit,
+            onSelectCurrency = viewModel::setCurrency,
+            onUpdateObjectPrice = { objId, price ->
+              viewModel.updateObjectPrice(objId, price, targetProject.id)
+            },
+            onSavePricedPng = {
+              val (filename, bytes) = viewModel.exportPricedLayoutPng(targetProject.id)
+              pendingSaveBytes = bytes
+              saveFileLauncher.launch(filename)
+            },
+            onSharePricedPng = {
+              val (filename, bytes) = viewModel.exportPricedLayoutPng(targetProject.id)
+              shareCachedBytes(filename, "image/png", bytes, "Share 2D Priced Layout (PNG)")
+            },
+            onSavePricedPdf = {
+              val (filename, bytes) = viewModel.exportPricedLayoutPdf(targetProject.id)
+              pendingSaveBytes = bytes
+              saveFileLauncher.launch(filename)
+            },
+            onSharePricedPdf = {
+              val (filename, bytes) = viewModel.exportPricedLayoutPdf(targetProject.id)
+              shareCachedBytes(filename, "application/pdf", bytes, "Share 2D Priced Layout (PDF)")
+            },
+            onClose = { showPriceShortlistModal = false },
+          )
+        }
+      }
     }
 
     // Room Setup Modal
@@ -557,13 +712,14 @@ fun PlanCraftApp(viewModel: PlanCraftViewModel = viewModel()) {
           HorizontalDivider()
           PresetsAndCustomPanel(
             customPresets = state.customPresets,
+            currencySymbol = state.activeCurrencySymbol,
             onAddPreset = { preset ->
               viewModel.addObjectFromPreset(preset)
               showCustomModal = false
             },
             onDeleteCustomPreset = viewModel::deleteCustomPreset,
-            onCreateCustomObject = { name, w, d, h, elev, color, cat, save ->
-              viewModel.createCustomObject(name, w, d, h, elev, color, cat, save)
+            onCreateCustomObject = { name, w, d, h, elev, color, cat, save, price ->
+              viewModel.createCustomObject(name, w, d, h, elev, color, cat, save, price)
               showCustomModal = false
             },
           )
@@ -587,6 +743,7 @@ fun PlanCraftApp(viewModel: PlanCraftViewModel = viewModel()) {
           isLoading = isAiLoading,
           testStatus = aiTestStatus,
           onUpdateConfig = viewModel::updateAiConfig,
+          onRemoveProvider = viewModel::removeAiProvider,
           onTestConnection = viewModel::testAiConnection,
           onRefreshFreeModels = viewModel::refreshOpenRouterFreeModels,
           onSendPrompt = { prompt -> viewModel.sendAiPrompt(prompt, state.activeProjectId) },
@@ -621,7 +778,7 @@ fun PlanCraftApp(viewModel: PlanCraftViewModel = viewModel()) {
             viewModel.buildBackupPayload(encrypt, pass).fold(
               onSuccess = { payload ->
                 pendingSaveContent = payload
-                val ext = if (encrypt) "plancraft_encrypted.pcbak" else "plancraft_backup.json"
+                val ext = if (encrypt) "easydesign_encrypted.edbak" else "easydesign_backup.json"
                 saveFileLauncher.launch(ext)
               },
               onFailure = { viewModel.showMessage(it.message ?: "Backup error") },
@@ -630,8 +787,8 @@ fun PlanCraftApp(viewModel: PlanCraftViewModel = viewModel()) {
           onShareBackupFile = { encrypt, pass ->
             viewModel.buildBackupPayload(encrypt, pass).fold(
               onSuccess = { payload ->
-                val name = if (encrypt) "plancraft_encrypted.pcbak" else "plancraft_backup.json"
-                shareCachedFile(name, "application/json", payload, "Share PlanCraft Backup")
+                val name = if (encrypt) "easydesign_encrypted.edbak" else "easydesign_backup.json"
+                shareCachedFile(name, "application/json", payload, "Share EasyDesign Backup")
               },
               onFailure = { viewModel.showMessage(it.message ?: "Backup error") },
             )
@@ -645,7 +802,7 @@ fun PlanCraftApp(viewModel: PlanCraftViewModel = viewModel()) {
             viewModel.buildBackupPayload(encrypt, pass).fold(
               onSuccess = { payload ->
                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                cm.setPrimaryClip(ClipData.newPlainText("PlanCraft Backup", payload))
+                cm.setPrimaryClip(ClipData.newPlainText("EasyDesign Backup", payload))
               },
               onFailure = { viewModel.showMessage(it.message ?: "Copy failed") },
             )
@@ -695,7 +852,7 @@ fun PlanCraftApp(viewModel: PlanCraftViewModel = viewModel()) {
         title = { Text("Encrypted Backup File") },
         text = {
           Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Enter the passphrase used to encrypt this PlanCraft backup file:")
+            Text("Enter the passphrase used to encrypt this EasyDesign backup file:")
             OutlinedTextField(
               value = passInput,
               onValueChange = {
@@ -734,6 +891,33 @@ fun PlanCraftApp(viewModel: PlanCraftViewModel = viewModel()) {
     if (showChangelogDialog) {
       ChangelogDialog(onDismiss = { showChangelogDialog = false })
     }
+
+    if (showAboutModal) {
+      BackHandler { showAboutModal = false }
+      ModalBottomSheet(
+        onDismissRequest = { showAboutModal = false },
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surface,
+      ) {
+        AboutSheetContent(
+          aiProviderLabel = aiConfig.providerType.label,
+          isAiConfigured = aiConfig.isProviderSelected(),
+          onOpenAiSetup = {
+            showAboutModal = false
+            showAiModal = true
+          },
+          onOpenWelcomeGuide = {
+            showAboutModal = false
+            viewModel.openWelcomeGuide()
+          },
+          onOpenChangelog = {
+            showAboutModal = false
+            showChangelogDialog = true
+          },
+          onClose = { showAboutModal = false },
+        )
+      }
+    }
   }
 }
 
@@ -745,11 +929,16 @@ private fun EditorTopHeader(
   measurementUnit: MeasurementUnit,
   viewMode: ViewMode,
   isSpaceViewActive: Boolean,
+  isOverallSpaceActive: Boolean,
+  totalPrice: Double,
+  currencySymbol: String,
   showUnitMenu: Boolean,
   onBackToDashboard: () -> Unit,
   onOpenRoomModal: () -> Unit,
   onSetViewMode: (ViewMode) -> Unit,
   onToggleSpaceView: () -> Unit,
+  onToggleOverallSpace: () -> Unit,
+  onOpenPriceShortlist: () -> Unit,
   onToggleUnitMenu: () -> Unit,
   onDismissUnitMenu: () -> Unit,
   onSelectUnit: (MeasurementUnit) -> Unit,
@@ -760,15 +949,15 @@ private fun EditorTopHeader(
     modifier = Modifier.fillMaxWidth(),
   ) {
     Column(modifier = Modifier.statusBarsPadding()) {
+      // Row 1: Navigation, Project/Room Pill, View Mode Segmented Switcher, Unit Switcher, Hamburger
       Row(
         modifier =
           Modifier.fillMaxWidth()
-            .height(52.dp)
+            .height(50.dp)
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
       ) {
-        // Left: Back to Dashboard + Room Size pill
         Row(
           modifier = Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState()),
           verticalAlignment = Alignment.CenterVertically,
@@ -802,7 +991,6 @@ private fun EditorTopHeader(
             )
           }
 
-          // Center Segmented Pill (2D | 3D | Split)
           Surface(
             shape = RoundedCornerShape(50),
             color = MaterialTheme.colorScheme.surfaceVariant,
@@ -835,38 +1023,6 @@ private fun EditorTopHeader(
             }
           }
 
-          // Space View toggle pill
-          Surface(
-            onClick = onToggleSpaceView,
-            shape = RoundedCornerShape(50),
-            color = if (isSpaceViewActive) VermilionAccent else MaterialTheme.colorScheme.surfaceVariant,
-            border =
-              BorderStroke(
-                1.dp,
-                if (isSpaceViewActive) VermilionAccent else MaterialTheme.colorScheme.outline,
-              ),
-            modifier = Modifier.testTag("space_view_toggle_button"),
-          ) {
-            Row(
-              modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-              Icon(
-                Icons.Default.CompareArrows,
-                contentDescription = "Space View",
-                modifier = Modifier.size(14.dp),
-                tint = if (isSpaceViewActive) Color.White else MaterialTheme.colorScheme.onSurface,
-              )
-              Text(
-                "Space",
-                style = MaterialTheme.typography.labelSmall,
-                color = if (isSpaceViewActive) Color.White else MaterialTheme.colorScheme.onSurface,
-              )
-            }
-          }
-
-          // Unit selector pill
           Box {
             Surface(
               onClick = onToggleUnitMenu,
@@ -898,7 +1054,6 @@ private fun EditorTopHeader(
           }
         }
 
-        // Far Top-Right Corner: Hamburger Menu Button
         IconButton(
           onClick = onOpenHamburger,
           modifier = Modifier.size(44.dp).testTag("hamburger_menu_button"),
@@ -910,6 +1065,103 @@ private fun EditorTopHeader(
           )
         }
       }
+
+      // Row 2: Dedicated Prominent Top-of-Layout Space Viewing & Price Shortlist Strip
+      Row(
+        modifier =
+          Modifier.fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(start = 10.dp, end = 10.dp, bottom = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Surface(
+          onClick = onToggleSpaceView,
+          shape = RoundedCornerShape(50),
+          color = if (isSpaceViewActive) VermilionAccent else MaterialTheme.colorScheme.surfaceVariant,
+          border =
+            BorderStroke(
+              1.dp,
+              if (isSpaceViewActive) VermilionAccent else MaterialTheme.colorScheme.outline,
+            ),
+          modifier = Modifier.testTag("space_view_toggle_button"),
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+          ) {
+            Icon(
+              Icons.Default.CompareArrows,
+              contentDescription = "Space View",
+              modifier = Modifier.size(15.dp),
+              tint = if (isSpaceViewActive) Color.White else MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+              "Space View",
+              style = MaterialTheme.typography.labelMedium,
+              color = if (isSpaceViewActive) Color.White else MaterialTheme.colorScheme.onSurface,
+            )
+          }
+        }
+
+        Surface(
+          onClick = onToggleOverallSpace,
+          shape = RoundedCornerShape(50),
+          color = if (isOverallSpaceActive) ClearanceGreen else MaterialTheme.colorScheme.surfaceVariant,
+          border =
+            BorderStroke(
+              1.dp,
+              if (isOverallSpaceActive) ClearanceGreen else MaterialTheme.colorScheme.outline,
+            ),
+          modifier = Modifier.testTag("overall_space_toggle_button"),
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+          ) {
+            Icon(
+              Icons.Default.SpaceDashboard,
+              contentDescription = "Overall Space View",
+              modifier = Modifier.size(15.dp),
+              tint = if (isOverallSpaceActive) Color.White else MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+              "Overall Space",
+              style = MaterialTheme.typography.labelMedium,
+              color = if (isOverallSpaceActive) Color.White else MaterialTheme.colorScheme.onSurface,
+            )
+          }
+        }
+
+        Surface(
+          onClick = onOpenPriceShortlist,
+          shape = RoundedCornerShape(50),
+          color = MaterialTheme.colorScheme.surfaceVariant,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+          modifier = Modifier.testTag("price_shortlist_button"),
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+          ) {
+            Icon(
+              Icons.Default.ReceiptLong,
+              contentDescription = "Price Shortlist",
+              modifier = Modifier.size(15.dp),
+              tint = VermilionAccent,
+            )
+            Text(
+              if (totalPrice > 0.0) "Price · ${UnitFormat.formatPrice(totalPrice, currencySymbol)}"
+              else "Price Shortlist",
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.onSurface,
+            )
+          }
+        }
+      }
       HorizontalDivider(color = MaterialTheme.colorScheme.outline)
     }
   }
@@ -918,6 +1170,7 @@ private fun EditorTopHeader(
 @Composable
 private fun SpaceViewReadoutBar(
   selectedCount: Int,
+  singleClearances: ObjectClearances?,
   pairwiseGaps: List<PairwiseGap>,
   unit: MeasurementUnit,
   onClearSelection: () -> Unit,
@@ -941,9 +1194,9 @@ private fun SpaceViewReadoutBar(
         Text(
           text =
             when (selectedCount) {
-              0 -> "Space View: Tap 1 or more objects"
-              1 -> "1 selected · 4-way clearances shown (tap another to compare)"
-              else -> "$selectedCount objects selected · ${pairwiseGaps.size} spacing gaps"
+              0 -> "Space View: Tap 1 item for surrounding space, or 2+ for gaps between them"
+              1 -> "1 item selected · Surrounding 4-way clearance (tap another to compare)"
+              else -> "$selectedCount items selected · ${pairwiseGaps.size} spacing gaps"
             },
           style = MaterialTheme.typography.labelMedium,
           modifier = Modifier.weight(1f),
@@ -956,7 +1209,33 @@ private fun SpaceViewReadoutBar(
         }
       }
 
-      if (pairwiseGaps.isNotEmpty()) {
+      if (selectedCount == 1 && singleClearances != null) {
+        Row(
+          modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          singleClearances.all.forEach { gap ->
+            val chipColor =
+              when {
+                gap.distanceIn >= 30 -> ClearanceGreen
+                gap.distanceIn >= 24 -> ClearanceAmber
+                else -> ClearanceRed
+              }
+            Surface(
+              shape = RoundedCornerShape(50),
+              color = chipColor.copy(alpha = 0.14f),
+              border = BorderStroke(1.dp, chipColor.copy(alpha = 0.45f)),
+            ) {
+              Text(
+                "${gap.direction.shortLabel}: ${UnitFormat.formatClearance(gap.distanceIn, unit)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = chipColor,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+              )
+            }
+          }
+        }
+      } else if (pairwiseGaps.isNotEmpty()) {
         Row(
           modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
           horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -988,6 +1267,73 @@ private fun SpaceViewReadoutBar(
         }
       }
     }
+  }
+}
+
+@Composable
+private fun OverallSpaceReadoutBar(
+  metrics: OverallSpaceMetrics,
+  objectCount: Int,
+  unit: MeasurementUnit,
+  onExitOverallSpace: () -> Unit,
+) {
+  Surface(
+    shape = RoundedCornerShape(16.dp),
+    color = MaterialTheme.colorScheme.surface,
+    border = BorderStroke(1.dp, ClearanceGreen.copy(alpha = 0.6f)),
+    modifier = Modifier.fillMaxWidth().testTag("overall_space_readout_bar"),
+  ) {
+    Column(
+      modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+      verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Text(
+          text = "Overall Space · $objectCount items · ${metrics.freePercent}% free floor",
+          style = MaterialTheme.typography.labelMedium,
+          modifier = Modifier.weight(1f),
+        )
+        OutlinedButton(onClick = onExitOverallSpace, shape = RoundedCornerShape(50)) {
+          Text("Done", style = MaterialTheme.typography.labelSmall)
+        }
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        OverallMetricChip("Room", UnitFormat.formatArea(metrics.totalAreaSqIn, unit), MaterialTheme.colorScheme.primary)
+        OverallMetricChip("Occupied", UnitFormat.formatArea(metrics.occupiedAreaSqIn, unit), ClearanceAmber)
+        OverallMetricChip("Free Floor", "${UnitFormat.formatArea(metrics.freeAreaSqIn, unit)} (${metrics.freePercent}%)", ClearanceGreen)
+        metrics.tightestGapIn?.let { tight ->
+          val tightColor = if (tight >= 30) ClearanceGreen else if (tight >= 24) ClearanceAmber else ClearanceRed
+          OverallMetricChip("Tightest Gap", UnitFormat.formatClearance(tight, unit), tightColor)
+        }
+        if (metrics.overlapCount > 0) {
+          OverallMetricChip("Overlaps", "${metrics.overlapCount} items", ClearanceRed)
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun OverallMetricChip(label: String, value: String, color: Color) {
+  Surface(
+    shape = RoundedCornerShape(50),
+    color = color.copy(alpha = 0.12f),
+    border = BorderStroke(1.dp, color.copy(alpha = 0.4f)),
+  ) {
+    Text(
+      "$label: $value",
+      style = MaterialTheme.typography.labelSmall,
+      color = color,
+      modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+    )
   }
 }
 
@@ -1069,10 +1415,11 @@ private fun FloatingActionDock(
 private fun WorkspaceViewports(
   viewMode: ViewMode,
   isSplitSideBySide: Boolean,
-  state: PlanCraftState,
+  state: EasyDesignState,
   clearancesMap: Map<String, ObjectClearances>,
   pairwiseGaps: List<PairwiseGap>,
-  viewModel: PlanCraftViewModel,
+  viewModel: EasyDesignViewModel,
+  onDoubleTapObject: (String) -> Unit,
   onDraggingChanged: (Boolean) -> Unit,
 ) {
   when (viewMode) {
@@ -1082,6 +1429,7 @@ private fun WorkspaceViewports(
         clearancesMap = clearancesMap,
         pairwiseGaps = pairwiseGaps,
         onSelectObject = viewModel::selectObject,
+        onDoubleTapObject = onDoubleTapObject,
         onBeginDrag = viewModel::beginDragTransaction,
         onMoveObject = viewModel::moveObject,
         onUpdateShutter = viewModel::updateShutter,
@@ -1098,6 +1446,7 @@ private fun WorkspaceViewports(
         clearancesMap = clearancesMap,
         pairwiseGaps = pairwiseGaps,
         onSelectObject = viewModel::selectObject,
+        onDoubleTapObject = onDoubleTapObject,
         onBeginDrag = viewModel::beginDragTransaction,
         onMoveObject = viewModel::moveObject,
         onDraggingChanged = onDraggingChanged,
@@ -1113,6 +1462,7 @@ private fun WorkspaceViewports(
             clearancesMap = clearancesMap,
             pairwiseGaps = pairwiseGaps,
             onSelectObject = viewModel::selectObject,
+            onDoubleTapObject = onDoubleTapObject,
             onBeginDrag = viewModel::beginDragTransaction,
             onMoveObject = viewModel::moveObject,
             onUpdateShutter = viewModel::updateShutter,
@@ -1128,6 +1478,7 @@ private fun WorkspaceViewports(
             clearancesMap = clearancesMap,
             pairwiseGaps = pairwiseGaps,
             onSelectObject = viewModel::selectObject,
+            onDoubleTapObject = onDoubleTapObject,
             onBeginDrag = viewModel::beginDragTransaction,
             onMoveObject = viewModel::moveObject,
             onDraggingChanged = onDraggingChanged,
@@ -1142,6 +1493,7 @@ private fun WorkspaceViewports(
             clearancesMap = clearancesMap,
             pairwiseGaps = pairwiseGaps,
             onSelectObject = viewModel::selectObject,
+            onDoubleTapObject = onDoubleTapObject,
             onBeginDrag = viewModel::beginDragTransaction,
             onMoveObject = viewModel::moveObject,
             onUpdateShutter = viewModel::updateShutter,
@@ -1157,6 +1509,7 @@ private fun WorkspaceViewports(
             clearancesMap = clearancesMap,
             pairwiseGaps = pairwiseGaps,
             onSelectObject = viewModel::selectObject,
+            onDoubleTapObject = onDoubleTapObject,
             onBeginDrag = viewModel::beginDragTransaction,
             onMoveObject = viewModel::moveObject,
             onDraggingChanged = onDraggingChanged,

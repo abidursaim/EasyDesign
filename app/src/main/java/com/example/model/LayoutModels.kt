@@ -121,6 +121,7 @@ data class LayoutObject(
   val rotation: Int = 0, // 0, 90, 180, 270
   val color: String,
   val category: String,
+  val price: Double = 0.0,
 ) {
   val effectiveWidthIn: Int
     get() = if ((rotation % 180 + 180) % 180 == 90) depthIn else widthIn
@@ -148,6 +149,7 @@ data class ObjectPreset(
   val color: String,
   val category: String,
   val isCustom: Boolean = false,
+  val defaultPrice: Double = 0.0,
 )
 
 data class ClearanceGap(
@@ -201,19 +203,41 @@ data class ObjectClearances(
     get() = listOf(left, right, top, bottom)
 }
 
-data class PlanCraftState(
+enum class CurrencyOption(val symbol: String, val label: String) {
+  USD("$", "USD ($)"),
+  INR("₹", "INR (₹)"),
+  EUR("€", "EUR (€)"),
+  GBP("£", "GBP (£)"),
+  BDT("৳", "BDT (৳)"),
+  JPY("¥", "JPY (¥)"),
+  CUSTOM("$", "Custom"),
+}
+
+data class OverallSpaceMetrics(
+  val totalAreaSqIn: Int,
+  val occupiedAreaSqIn: Int,
+  val freeAreaSqIn: Int,
+  val freePercent: Int,
+  val tightestGapIn: Int?,
+  val overlapCount: Int,
+)
+
+data class EasyDesignState(
   val currentScreen: AppScreen = AppScreen.WELCOME,
   val hasCompletedWelcome: Boolean = false,
-  val projects: List<LayoutProject> = DefaultData.starterProjects(),
-  val activeProjectId: String = "proj_starter_shop",
+  val projects: List<LayoutProject> = emptyList(),
+  val activeProjectId: String = "",
   val room: RoomConfig = RoomConfig(),
   val shutter: ShutterConfig = ShutterConfig(),
-  val objects: List<LayoutObject> = DefaultData.starterObjects(),
+  val objects: List<LayoutObject> = emptyList(),
   val customPresets: List<ObjectPreset> = emptyList(),
   val selectedObjectId: String? = null,
   val isSpaceViewActive: Boolean = false,
+  val isOverallSpaceActive: Boolean = false,
   val spaceSelectedIds: Set<String> = emptySet(),
   val measurementUnit: MeasurementUnit = MeasurementUnit.FT_IN,
+  val currency: CurrencyOption = CurrencyOption.USD,
+  val customCurrencySymbol: String = "$",
   val viewMode: ViewMode = ViewMode.PLAN_2D,
   val clearanceMode: ClearanceMode = ClearanceMode.SELECTED,
   val snap1Inch: Boolean = true,
@@ -227,6 +251,11 @@ data class PlanCraftState(
 ) {
   val activeProject: LayoutProject?
     get() = projects.find { it.id == activeProjectId } ?: projects.firstOrNull()
+
+  val activeCurrencySymbol: String
+    get() =
+      if (currency == CurrencyOption.CUSTOM) customCurrencySymbol.trim().ifBlank { "$" }
+      else currency.symbol
 }
 
 object UnitFormat {
@@ -296,6 +325,29 @@ object UnitFormat {
 
   fun formatRoomSizeBadge(wIn: Int, lIn: Int, unit: MeasurementUnit): String {
     return "${formatDimension(wIn, unit)} × ${formatDimension(lIn, unit)}"
+  }
+
+  fun formatArea(sqIn: Int, unit: MeasurementUnit): String {
+    val safe = sqIn.coerceAtLeast(0)
+    return when (unit) {
+      MeasurementUnit.FT_IN -> String.format("%.1f sq ft", safe / 144.0)
+      MeasurementUnit.INCHES -> "$safe sq in"
+      MeasurementUnit.CM -> String.format("%.1f sq m", safe * 0.00064516)
+      MeasurementUnit.METERS -> String.format("%.2f sq m", safe * 0.00064516)
+    }
+  }
+
+  fun formatPrice(amount: Double, symbol: String): String {
+    val safe = amount.coerceAtLeast(0.0)
+    val sym = symbol.ifBlank { "$" }
+    val whole = safe.toLong()
+    val formatted =
+      if (kotlin.math.abs(safe - whole.toDouble()) < 0.005) {
+        String.format("%,d", whole)
+      } else {
+        String.format("%,.2f", safe)
+      }
+    return "$sym$formatted"
   }
 
   fun parseHexColor(hex: String, fallback: Color = Color(0xFF3B82F6)): Color {

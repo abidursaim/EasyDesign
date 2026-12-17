@@ -43,9 +43,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.model.CameraPreset
+import com.example.model.EasyDesignState
 import com.example.model.ObjectClearances
 import com.example.model.PairwiseGap
-import com.example.model.PlanCraftState
 import com.example.ui.theme.VermilionAccent
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -54,10 +54,11 @@ import kotlin.math.sin
 
 @Composable
 fun Room3DView(
-  state: PlanCraftState,
+  state: EasyDesignState,
   clearancesMap: Map<String, ObjectClearances>,
   pairwiseGaps: List<PairwiseGap>,
   onSelectObject: (String?) -> Unit,
+  onDoubleTapObject: (String) -> Unit,
   onBeginDrag: () -> Unit,
   onMoveObject: (String, Int, Int) -> Unit,
   onDraggingChanged: (Boolean) -> Unit,
@@ -70,6 +71,7 @@ fun Room3DView(
   val latestDark by rememberUpdatedState(dark)
   val latestState by rememberUpdatedState(state)
   val latestOnSelect by rememberUpdatedState(onSelectObject)
+  val latestOnDoubleTap by rememberUpdatedState(onDoubleTapObject)
   val latestOnBeginDrag by rememberUpdatedState(onBeginDrag)
   val latestOnMove by rememberUpdatedState(onMoveObject)
   val latestOnDraggingChanged by rememberUpdatedState(onDraggingChanged)
@@ -89,11 +91,15 @@ fun Room3DView(
     var moved = false
     var multiTouch = false
 
-    // 3D Long-press drag state
+    // 3D Long-press drag & double-tap state
     var activeDragId: String? = null
     var dragPlaneYFt = 0f
     var grabOffsetXIn = 0f
     var grabOffsetYIn = 0f
+    var lastTapTimeMs = 0L
+    var lastTapObjId: String? = null
+    var lastTapX = 0f
+    var lastTapY = 0f
 
     val vibrator: Vibrator? =
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -235,6 +241,25 @@ fun Room3DView(
               val tapY = event.y
               val hitId = renderer.pickObjectAtScreen(tapX, tapY)
               latestOnSelect(hitId)
+              if (hitId != null && !latestState.isSpaceViewActive) {
+                val now = System.currentTimeMillis()
+                if (
+                  hitId == lastTapObjId &&
+                    (now - lastTapTimeMs) <= 360L &&
+                    hypot(tapX - lastTapX, tapY - lastTapY) < 72f
+                ) {
+                  lastTapObjId = null
+                  lastTapTimeMs = 0L
+                  latestOnDoubleTap(hitId)
+                } else {
+                  lastTapObjId = hitId
+                  lastTapTimeMs = now
+                  lastTapX = tapX
+                  lastTapY = tapY
+                }
+              } else {
+                lastTapObjId = null
+              }
             }
           }
         }

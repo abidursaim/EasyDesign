@@ -45,8 +45,10 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.RoomPreferences
+import androidx.compose.material.icons.filled.SpaceDashboard
 import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -77,6 +79,7 @@ fun TopRightHamburgerDrawer(
   measurementUnit: MeasurementUnit,
   clearanceMode: ClearanceMode,
   isSpaceViewActive: Boolean,
+  isOverallSpaceActive: Boolean,
   isDarkTheme: Boolean,
   encryptionEnabled: Boolean,
   canUndo: Boolean,
@@ -88,9 +91,12 @@ fun TopRightHamburgerDrawer(
   onOpenAiAssistant: () -> Unit,
   onOpenBackupCenter: () -> Unit,
   onOpenCadExport: () -> Unit,
+  onOpenPriceShortlist: () -> Unit,
   onOpenWelcomeGuide: () -> Unit,
   onOpenChangelog: () -> Unit,
+  onOpenAbout: () -> Unit,
   onToggleSpaceView: () -> Unit,
+  onToggleOverallSpace: () -> Unit,
   onSelectClearanceMode: (ClearanceMode) -> Unit,
   onSelectUnit: (MeasurementUnit) -> Unit,
   onToggleTheme: () -> Unit,
@@ -149,7 +155,7 @@ fun TopRightHamburgerDrawer(
             horizontalArrangement = Arrangement.SpaceBetween,
           ) {
             Column {
-              Text("PlanCraft Menu", style = MaterialTheme.typography.titleMedium)
+              Text("EasyDesign Menu", style = MaterialTheme.typography.titleMedium)
               Text(
                 activeProjectName,
                 style = MaterialTheme.typography.bodySmall,
@@ -192,11 +198,22 @@ fun TopRightHamburgerDrawer(
 
           HorizontalDivider()
 
-          DrawerSectionTitle("AI, Backup & CAD")
+          DrawerSectionTitle("Estimate, AI, Backup & CAD")
+          DrawerMenuItem(
+            icon = Icons.Default.ReceiptLong,
+            title = "Price Shortlist & 2D Estimate",
+            subtitle = "Edit prices, pick currency & export PNG/PDF",
+            accent = VermilionAccent,
+            testTag = "drawer_price_shortlist",
+            onClick = {
+              onDismiss()
+              onOpenPriceShortlist()
+            },
+          )
           DrawerMenuItem(
             icon = Icons.Default.AutoAwesome,
             title = "AI Space Architect",
-            subtitle = "Built-in Free AI + OpenRouter / Custom Key",
+            subtitle = "Offline default · Optional OpenRouter / Custom Key",
             accent = VermilionAccent,
             testTag = "drawer_ai",
             onClick = {
@@ -256,12 +273,23 @@ fun TopRightHamburgerDrawer(
 
             DrawerMenuItem(
               icon = Icons.Default.CompareArrows,
-              title = if (isSpaceViewActive) "Exit Space View" else "Space View (Multi-Select)",
-              subtitle = "Measure gaps between multiple objects",
+              title = if (isSpaceViewActive) "Exit Space View" else "Space View (1 or Multi-Select)",
+              subtitle = "1 item = 4-way clearance · 2+ = between items",
               selected = isSpaceViewActive,
               testTag = "drawer_space_view",
               onClick = {
                 onToggleSpaceView()
+                onDismiss()
+              },
+            )
+            DrawerMenuItem(
+              icon = Icons.Default.SpaceDashboard,
+              title = if (isOverallSpaceActive) "Exit Overall Space" else "Overall Space View",
+              subtitle = "Show all room clearances & free floor %",
+              selected = isOverallSpaceActive,
+              testTag = "drawer_overall_space",
+              onClick = {
+                onToggleOverallSpace()
                 onDismiss()
               },
             )
@@ -351,12 +379,22 @@ fun TopRightHamburgerDrawer(
           )
           DrawerMenuItem(
             icon = Icons.Default.History,
-            title = "Version Changelog (v1.2.0)",
+            title = "Version Changelog (v1.3.0)",
             subtitle = "View release notes & updates",
             testTag = "drawer_changelog",
             onClick = {
               onDismiss()
               onOpenChangelog()
+            },
+          )
+          DrawerMenuItem(
+            icon = Icons.Default.Info,
+            title = "About EasyDesign",
+            subtitle = "Offline privacy, MIT license & AI setup",
+            testTag = "drawer_about",
+            onClick = {
+              onDismiss()
+              onOpenAbout()
             },
           )
         }

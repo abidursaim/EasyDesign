@@ -18,7 +18,8 @@ data class BackupInspection(
 )
 
 object BackupCrypto {
-  private const val BACKUP_FORMAT_V2 = "plancraft-backup-v2"
+  private const val BACKUP_FORMAT_V2 = "easydesign-backup-v2"
+  private const val LEGACY_BACKUP_FORMAT_V2 = "plancraft-backup-v2"
   private const val CIPHER_NAME = "AES-256-GCM"
   private const val KDF_NAME = "PBKDF2WithHmacSHA256"
   private const val ITERATIONS = 120_000
@@ -69,7 +70,8 @@ object BackupCrypto {
   fun inspectBackup(rawText: String): BackupInspection {
     val root = JSONObject(rawText.trim())
     val format = root.optString("format", "")
-    return if (format == BACKUP_FORMAT_V2) {
+    val isV2Format = format == BACKUP_FORMAT_V2 || format == LEGACY_BACKUP_FORMAT_V2
+    return if (isV2Format) {
       BackupInspection(
         format = format,
         isEncrypted = root.optBoolean("encrypted", false),
@@ -80,7 +82,7 @@ object BackupCrypto {
     } else {
       val projectsArr = root.optJSONArray("projects")
       BackupInspection(
-        format = format.ifBlank { "plancraft-layout-v1" },
+        format = format.ifBlank { "easydesign-layout-v1" },
         isEncrypted = false,
         projectCount = projectsArr?.length() ?: 1,
         createdAtMillis = System.currentTimeMillis(),
@@ -92,7 +94,7 @@ object BackupCrypto {
   fun unpackBackup(rawText: String, passphrase: String): String {
     val root = JSONObject(rawText.trim())
     val format = root.optString("format", "")
-    if (format != BACKUP_FORMAT_V2) {
+    if (format != BACKUP_FORMAT_V2 && format != LEGACY_BACKUP_FORMAT_V2) {
       // Plain workspace or legacy v1 layout JSON
       return root.toString()
     }

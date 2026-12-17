@@ -220,7 +220,7 @@ object CadExporter {
     val t = 4f * f
 
     val sb = StringBuilder()
-    sb.append("# PlanCraft CAD 3D Export (${project.name})\n")
+    sb.append("# EasyDesign CAD 3D Export (${project.name})\n")
     sb.append("# Units: ${scaleUnit.label}\n\n")
 
     var vOffset = 1

@@ -164,11 +164,12 @@ class GeometryEngineTest {
   }
 
   @Test
-  fun `ai config defaults to zero-key built-in free AI and supports OpenRouter key and starter projects`() {
+  fun `ai config defaults to offline mode with zero keys and supports OpenRouter configuration`() {
     val defaultAi = com.example.model.AiConfig()
-    assertEquals(com.example.model.AiProviderType.BUILTIN_FREE, defaultAi.providerType)
-    assertEquals("gemini-4-hydrogen", defaultAi.modelId)
-    assertTrue(defaultAi.hasUsableKey())
+    assertEquals(com.example.model.AiProviderType.NONE, defaultAi.providerType)
+    assertFalse(defaultAi.isProviderSelected())
+    assertFalse(defaultAi.hasUsableKey())
+    assertEquals("", defaultAi.effectiveApiKey())
 
     val openRouterAi =
       defaultAi.copy(
@@ -177,8 +178,10 @@ class GeometryEngineTest {
         modelId = "openrouter/free",
         customApiKey = "sk-or-v1-test123",
       )
+    assertTrue(openRouterAi.isProviderSelected())
     assertEquals("sk-or-v1-test123", openRouterAi.effectiveApiKey())
     assertTrue(openRouterAi.hasUsableKey())
+    assertTrue(openRouterAi.isReady())
 
     val starters = com.example.model.DefaultData.starterProjects()
     assertTrue(starters.any { it.category == ProjectCategory.SHOP })
@@ -191,5 +194,69 @@ class GeometryEngineTest {
 
     val cleaned = AiClient.stripThinkBlocks("<think>reasoning steps</think>\nPlaced counter safely.")
     assertEquals("Placed counter safely.", cleaned)
+  }
+
+  @Test
+  fun `computeOverallSpaceMetrics computes exact footprint union free area tightest gap and overlaps`() {
+    val room = RoomConfig(widthIn = 100, lengthIn = 100, wallHeightIn = 96) // 10,000 sq in
+    // Object A covers [10..50] x [10..30] = 800 sq in
+    val a = LayoutObject("a", "Counter", 40, 20, 36, 0, 10, 10, 0, "#0284C7", "Display", price = 250.0)
+    // Object B covers [30..70] x [10..30] = 800 sq in, overlaps A on [30..50] x [10..30] = 400 sq in
+    // Union of A and B = [10..70] x [10..30] = 1,200 sq in (NOT 1,600 sq in)
+    val b = LayoutObject("b", "Rack", 40, 20, 48, 0, 30, 10, 0, "#7C3AED", "Display", price = 150.0)
+    // Object C sits 8" below A/B at [10..30] x [38..58] = 400 sq in, 0 overlaps with A/B
+    val c = LayoutObject("c", "Stool", 20, 20, 18, 0, 10, 38, 0, "#475569", "Seating", price = 75.5)
+
+    val objs = listOf(a, b, c)
+    val clearances = GeometryEngine.computeAllClearances(objs, room)
+    val metrics = GeometryEngine.computeOverallSpaceMetrics(objs, room, clearances)
+
+    assertEquals(10_000, metrics.totalAreaSqIn)
+    assertEquals(1_600, metrics.occupiedAreaSqIn)
+    assertEquals(8_400, metrics.freeAreaSqIn)
+    assertEquals(84, metrics.freePercent)
+    assertEquals(8, metrics.tightestGapIn)
+    assertEquals(2, metrics.overlapCount) // A & B each flag an overlap
+  }
+
+  @Test
+  fun `unit area and price formatting format currencies and room areas accurately`() {
+    val state = com.example.model.EasyDesignState(
+      currency = com.example.model.CurrencyOption.INR,
+    )
+    assertEquals("₹", state.activeCurrencySymbol)
+    assertEquals("₹1,250", UnitFormat.formatPrice(1250.0, state.activeCurrencySymbol))
+    assertEquals("₹75.50", UnitFormat.formatPrice(75.5, state.activeCurrencySymbol))
+
+    val customState = state.copy(
+      currency = com.example.model.CurrencyOption.CUSTOM,
+      customCurrencySymbol = "CAD$",
+    )
+    assertEquals("CAD$", customState.activeCurrencySymbol)
+
+    assertEquals("69.4 sq ft", UnitFormat.formatArea(10_000, MeasurementUnit.FT_IN))
+    assertEquals("10000 sq in", UnitFormat.formatArea(10_000, MeasurementUnit.INCHES))
+    assertEquals("6.45 sq m", UnitFormat.formatArea(10_000, MeasurementUnit.METERS))
+  }
+
+  @Test
+  fun `initial EasyDesignState starts without pre-created projects`() {
+    val initial = com.example.model.EasyDesignState()
+    assertTrue(initial.projects.isEmpty())
+    assertEquals("", initial.activeProjectId)
+    assertTrue(initial.objects.isEmpty())
+    assertFalse(initial.hasCompletedWelcome)
+  }
+
+  @Test
+  fun `ai extractJsonObjectWithObjects extracts nested layout JSON and ignores prose braces`() {
+    val proseWithBraces =
+      """
+      Consider this compact shop {note: 30in aisle}: {"title": "Mini Shop", "room": {"widthIn": 80, "lengthIn": 100, "wallHeightIn": 96}, "objects": [{"name": "Counter", "widthIn": 40, "depthIn": 20}]} Enjoy!
+      """.trimIndent()
+    val extracted = AiClient.extractJsonObjectWithObjects(proseWithBraces)
+    assertNotNull(extracted)
+    assertTrue(extracted!!.startsWith("{\"title\": \"Mini Shop\""))
+    assertTrue(extracted.endsWith("]}"))
   }
 }
