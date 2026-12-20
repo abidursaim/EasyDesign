@@ -377,8 +377,8 @@ private fun WelcomePageFeatures() {
   WelcomeFeatureCard(
     icon = Icons.Default.CompareArrows,
     accent = VermilionAccent,
-    title = "2D Floor Plan, 3D Cutaway & Viewing Modes",
-    body = "Switch cleanly between 2D, 3D, and Split. Swipe the compact viewing bar for Space View, Overall, Off, Nearest, To Endings, or All. Double-tap any item to show/hide gaps to other objects.",
+    title = "2D Floor Plan, 3D Cutaway & Select 2+",
+    body = "Switch cleanly between full-width 2D, 3D, and Split views. Use Select 2+ to measure gaps between multiple objects, pick Overall/Nearest/Endings/All, or double-tap any item to reveal spaces.",
   )
   WelcomeFeatureCard(
     icon = Icons.Default.DoorFront,
@@ -389,8 +389,8 @@ private fun WelcomePageFeatures() {
   WelcomeFeatureCard(
     icon = Icons.Default.ReceiptLong,
     accent = ClearanceGreen,
-    title = "Price Shortlist, PNG/PDF & CAD Exports",
-    body = "Assign prices to each item, see live totals in your local currency, and export priced 2D sheets (PNG/A4 PDF) or industry-standard DXF, OBJ, and SVG.",
+    title = "Export or Share (PNG/PDF) & Price Shortlist",
+    body = "Export or share crisp 2D layouts as PNG or A4 PDF with spaces between objects—and choose whether to attach your local-currency Price Shortlist—or export DXF, OBJ, and SVG.",
   )
 }
 
@@ -466,7 +466,7 @@ private fun WelcomePagePreferences(
         OutlinedButton(
           onClick = onDetectCurrency,
           shape = RoundedCornerShape(8.dp),
-          modifier = Modifier.height(40.dp).testTag("welcome_detect_currency_button"),
+          modifier = Modifier.height(48.dp).testTag("welcome_detect_currency_button"),
         ) {
           Icon(Icons.Default.MyLocation, contentDescription = null, modifier = Modifier.size(15.dp))
           Spacer(Modifier.width(4.dp))

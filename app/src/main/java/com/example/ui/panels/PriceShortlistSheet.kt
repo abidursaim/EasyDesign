@@ -24,9 +24,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.IosShare
 import androidx.compose.material.icons.filled.PictureAsPdf
-import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -37,7 +38,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +63,13 @@ import com.example.model.UnitFormat
 import com.example.ui.theme.ClearanceGreen
 import com.example.ui.theme.VermilionAccent
 
+private enum class ExportTrigger {
+  SAVE_PNG,
+  SHARE_PNG,
+  SAVE_PDF,
+  SHARE_PDF,
+}
+
 @Composable
 fun PriceShortlistSheetContent(
   project: LayoutProject,
@@ -71,21 +81,32 @@ fun PriceShortlistSheetContent(
   onSelectCurrency: (CurrencyOption, String?) -> Unit,
   onDetectDeviceCurrency: () -> Unit,
   onUpdateObjectPrice: (String, Double) -> Unit,
-  onSavePricedPng: () -> Unit,
-  onSharePricedPng: () -> Unit,
-  onSavePricedPdf: () -> Unit,
-  onSharePricedPdf: () -> Unit,
+  onSavePricedPng: (includeSpaces: Boolean, includePriceShortlist: Boolean) -> Unit,
+  onSharePricedPng: (includeSpaces: Boolean, includePriceShortlist: Boolean) -> Unit,
+  onSavePricedPdf: (includeSpaces: Boolean, includePriceShortlist: Boolean) -> Unit,
+  onSharePricedPdf: (includeSpaces: Boolean, includePriceShortlist: Boolean) -> Unit,
   onClose: () -> Unit,
 ) {
   val totalCost = project.objects.sumOf { it.price }
   val pricedCount = project.objects.count { it.price > 0.0 }
+  var includeSpaces by remember { mutableStateOf(true) }
+  var pendingTrigger by remember { mutableStateOf<ExportTrigger?>(null) }
+
+  fun dispatchExport(trigger: ExportTrigger, includePriceShortlist: Boolean) {
+    when (trigger) {
+      ExportTrigger.SAVE_PNG -> onSavePricedPng(includeSpaces, includePriceShortlist)
+      ExportTrigger.SHARE_PNG -> onSharePricedPng(includeSpaces, includePriceShortlist)
+      ExportTrigger.SAVE_PDF -> onSavePricedPdf(includeSpaces, includePriceShortlist)
+      ExportTrigger.SHARE_PDF -> onSharePricedPdf(includeSpaces, includePriceShortlist)
+    }
+  }
 
   Column(
     modifier =
       Modifier.fillMaxWidth()
         .heightIn(max = 680.dp)
         .padding(horizontal = 16.dp, vertical = 8.dp),
-    verticalArrangement = Arrangement.spacedBy(12.dp),
+    verticalArrangement = Arrangement.spacedBy(10.dp),
   ) {
     // Header
     Row(
@@ -98,108 +119,194 @@ fun PriceShortlistSheetContent(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.weight(1f),
       ) {
-        Icon(Icons.Default.ReceiptLong, contentDescription = null, tint = VermilionAccent)
+        Icon(Icons.Default.IosShare, contentDescription = null, tint = VermilionAccent)
         Column {
-          Text("Price Shortlist & 2D Estimate", style = MaterialTheme.typography.titleMedium)
+          Text("Export or Share", style = MaterialTheme.typography.titleMedium)
           Text(
-            "${project.name} · ${project.objects.size} objects · $pricedCount priced",
+            "${project.name} · Photo (PNG), PDF & Price Shortlist ($pricedCount priced)",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
           )
         }
       }
-      IconButton(onClick = onClose, modifier = Modifier.size(40.dp)) {
-        Icon(Icons.Default.Close, contentDescription = "Close Price Shortlist")
+      IconButton(onClick = onClose, modifier = Modifier.testTag("export_sheet_close_button")) {
+        Icon(Icons.Default.Close, contentDescription = "Close Export or Share")
       }
     }
 
-    // Currency selector row
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-      ) {
-        Text(
-          if (detectedCurrencyInfo.isNotBlank()) "Currency · Auto: $detectedCurrencyInfo"
-          else "Currency",
-          style = MaterialTheme.typography.labelMedium,
-          modifier = Modifier.weight(1f),
-        )
-        androidx.compose.material3.TextButton(
-          onClick = onDetectDeviceCurrency,
-          modifier = Modifier.testTag("detect_currency_button"),
-        ) {
-          Text("Auto-Detect", style = MaterialTheme.typography.labelSmall)
-        }
-      }
-      Row(
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        CurrencyOption.entries.forEach { option ->
-          FilterChip(
-            selected = currency == option,
-            onClick = { onSelectCurrency(option, null) },
-            label = { Text(option.label) },
-            modifier = Modifier.testTag("currency_${option.name.lowercase()}"),
-          )
-        }
-      }
-
-      if (currency == CurrencyOption.CUSTOM) {
-        OutlinedTextField(
-          value = customCurrencySymbol,
-          onValueChange = { onSelectCurrency(CurrencyOption.CUSTOM, it.take(4)) },
-          label = { Text("Custom Currency Symbol (e.g. C$, CHF, Rs)") },
-          singleLine = true,
-          modifier = Modifier.fillMaxWidth().testTag("custom_currency_input"),
-        )
-      }
-    }
-
-    // Total Estimate Banner
+    // Primary Layout Photo / PDF Export Card (with Spaces between Objects)
     Surface(
-      shape = RoundedCornerShape(14.dp),
-      color = ClearanceGreen.copy(alpha = 0.12f),
-      border = BorderStroke(1.dp, ClearanceGreen.copy(alpha = 0.35f)),
+      shape = RoundedCornerShape(10.dp),
+      color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.48f),
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
       modifier = Modifier.fillMaxWidth(),
     ) {
-      Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+      Column(
+        modifier = Modifier.padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        Column {
-          Text(
-            "Estimated Project Total",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-          Text(
-            "${project.objects.size} items in ${UnitFormat.formatRoomSizeBadge(project.room.widthIn, project.room.lengthIn, unit)}",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text("Layout Photo (PNG) or PDF", style = MaterialTheme.typography.titleSmall)
+            Text(
+              "Includes spaces between objects & asks before adding Price Shortlist",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          Switch(
+            checked = includeSpaces,
+            onCheckedChange = { includeSpaces = it },
+            modifier = Modifier.testTag("export_include_spaces_switch"),
           )
         }
-        Text(
-          text = UnitFormat.formatPrice(totalCost, activeCurrencySymbol),
-          style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-          color = ClearanceGreen,
-          modifier = Modifier.testTag("price_shortlist_total"),
-        )
+
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Button(
+            onClick = { pendingTrigger = ExportTrigger.SAVE_PNG },
+            shape = RoundedCornerShape(8.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = VermilionAccent),
+            modifier = Modifier.weight(1f).heightIn(min = 46.dp).testTag("save_priced_png_button"),
+          ) {
+            Icon(Icons.Default.Image, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Save Photo", color = Color.White, maxLines = 1)
+          }
+          OutlinedButton(
+            onClick = { pendingTrigger = ExportTrigger.SHARE_PNG },
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier.weight(1f).heightIn(min = 46.dp).testTag("share_priced_png_button"),
+          ) {
+            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Share Photo", maxLines = 1)
+          }
+        }
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          OutlinedButton(
+            onClick = { pendingTrigger = ExportTrigger.SAVE_PDF },
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier.weight(1f).heightIn(min = 46.dp).testTag("save_priced_pdf_button"),
+          ) {
+            Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Save PDF", maxLines = 1)
+          }
+          OutlinedButton(
+            onClick = { pendingTrigger = ExportTrigger.SHARE_PDF },
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier.weight(1f).heightIn(min = 46.dp).testTag("share_priced_pdf_button"),
+          ) {
+            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Share PDF", maxLines = 1)
+          }
+        }
       }
     }
 
-    // Itemized List
+    HorizontalDivider()
+
+    // Scrollable Price Shortlist & Currency Editor
     Column(
       modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+      // Currency selector row
+      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Text(
+            if (detectedCurrencyInfo.isNotBlank()) "Price Shortlist Currency · Auto: $detectedCurrencyInfo"
+            else "Price Shortlist Currency",
+            style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.weight(1f),
+          )
+          TextButton(
+            onClick = onDetectDeviceCurrency,
+            modifier = Modifier.testTag("detect_currency_button"),
+          ) {
+            Text("Auto-Detect", style = MaterialTheme.typography.labelSmall)
+          }
+        }
+        Row(
+          modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          CurrencyOption.entries.forEach { option ->
+            FilterChip(
+              selected = currency == option,
+              onClick = { onSelectCurrency(option, null) },
+              label = { Text(option.label) },
+              modifier = Modifier.testTag("currency_${option.name.lowercase()}"),
+            )
+          }
+        }
+
+        if (currency == CurrencyOption.CUSTOM) {
+          OutlinedTextField(
+            value = customCurrencySymbol,
+            onValueChange = { onSelectCurrency(CurrencyOption.CUSTOM, it.take(4)) },
+            label = { Text("Custom Currency Symbol (e.g. C$, CHF, Rs)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("custom_currency_input"),
+          )
+        }
+      }
+
+      // Total Estimate Banner
+      Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = ClearanceGreen.copy(alpha = 0.12f),
+        border = BorderStroke(1.dp, ClearanceGreen.copy(alpha = 0.35f)),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Column {
+            Text(
+              "Estimated Project Total",
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+              "${project.objects.size} items · ${UnitFormat.formatRoomSizeBadge(project.room.widthIn, project.room.lengthIn, unit)}",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          Text(
+            text = UnitFormat.formatPrice(totalCost, activeCurrencySymbol),
+            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+            color = ClearanceGreen,
+            modifier = Modifier.testTag("price_shortlist_total"),
+          )
+        }
+      }
+
+      // Itemized List
       if (project.objects.isEmpty()) {
         Surface(
-          shape = RoundedCornerShape(12.dp),
+          shape = RoundedCornerShape(8.dp),
           color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
           border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
           modifier = Modifier.fillMaxWidth(),
@@ -222,59 +329,43 @@ fun PriceShortlistSheetContent(
           )
         }
       }
+      Spacer(Modifier.height(6.dp))
     }
+  }
 
-    HorizontalDivider()
-
-    // Export 2D Layout with Full Price section
-    Text(
-      "Get 2D Layout with Full Price",
-      style = MaterialTheme.typography.titleSmall,
+  pendingTrigger?.let { trigger ->
+    AlertDialog(
+      onDismissRequest = { pendingTrigger = null },
+      title = { Text("Include Price Shortlist?") },
+      text = {
+        Text(
+          "Your layout export${if (includeSpaces) " includes spaces between objects" else ""}. Do you also want the itemized Price Shortlist (${UnitFormat.formatPrice(totalCost, activeCurrencySymbol)}) included?",
+        )
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            pendingTrigger = null
+            dispatchExport(trigger, includePriceShortlist = true)
+          },
+          colors = ButtonDefaults.buttonColors(containerColor = VermilionAccent),
+          modifier = Modifier.testTag("confirm_include_price_shortlist"),
+        ) {
+          Text("Include Price Shortlist", color = Color.White)
+        }
+      },
+      dismissButton = {
+        OutlinedButton(
+          onClick = {
+            pendingTrigger = null
+            dispatchExport(trigger, includePriceShortlist = false)
+          },
+          modifier = Modifier.testTag("confirm_layout_only_export"),
+        ) {
+          Text("Layout Only")
+        }
+      },
     )
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-      Button(
-        onClick = onSavePricedPng,
-        colors = ButtonDefaults.buttonColors(containerColor = VermilionAccent),
-        modifier = Modifier.weight(1f).heightIn(min = 46.dp).testTag("save_priced_png_button"),
-      ) {
-        Icon(Icons.Default.Image, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.width(6.dp))
-        Text("Save PNG", color = Color.White, maxLines = 1)
-      }
-      OutlinedButton(
-        onClick = onSharePricedPng,
-        modifier = Modifier.weight(1f).heightIn(min = 46.dp).testTag("share_priced_png_button"),
-      ) {
-        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.width(6.dp))
-        Text("Share PNG", maxLines = 1)
-      }
-    }
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-      OutlinedButton(
-        onClick = onSavePricedPdf,
-        modifier = Modifier.weight(1f).heightIn(min = 46.dp).testTag("save_priced_pdf_button"),
-      ) {
-        Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.width(6.dp))
-        Text("Save PDF", maxLines = 1)
-      }
-      OutlinedButton(
-        onClick = onSharePricedPdf,
-        modifier = Modifier.weight(1f).heightIn(min = 46.dp).testTag("share_priced_pdf_button"),
-      ) {
-        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.width(6.dp))
-        Text("Share PDF", maxLines = 1)
-      }
-    }
-    Spacer(Modifier.height(6.dp))
   }
 }
 
@@ -295,19 +386,19 @@ private fun PriceShortlistRow(
   }
 
   Surface(
-    shape = RoundedCornerShape(12.dp),
+    shape = RoundedCornerShape(8.dp),
     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
     modifier = Modifier.fillMaxWidth().testTag("price_row_${obj.id}"),
   ) {
     Row(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(10.dp),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       Box(
         modifier =
-          Modifier.size(26.dp)
+          Modifier.size(24.dp)
             .clip(CircleShape)
             .background(UnitFormat.parseHexColor(obj.color).copy(alpha = 0.22f))
             .border(1.5.dp, UnitFormat.parseHexColor(obj.color), CircleShape),
@@ -344,7 +435,7 @@ private fun PriceShortlistRow(
         placeholder = { Text("0") },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-        modifier = Modifier.width(116.dp).testTag("price_input_${obj.id}"),
+        modifier = Modifier.width(112.dp).testTag("price_input_${obj.id}"),
       )
     }
   }

@@ -190,7 +190,10 @@ class AiClientRobolectricTest {
       assertEquals("Bearer sk-or-v1-unit-test-key", capturedAuth)
       assertEquals("https://easydesign.app", capturedReferer)
       assertEquals("EasyDesign Studio", capturedTitle)
-      assertEquals(512, JSONObject(capturedBody).getInt("max_tokens"))
+      val pingPayload = JSONObject(capturedBody)
+      assertEquals(1024, pingPayload.getInt("max_tokens"))
+      assertEquals("low", pingPayload.getJSONObject("reasoning").getString("effort"))
+      assertTrue(pingRes.getOrThrow().contains("via nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"))
 
       val proj = LayoutProject(id = "p1", name = "Test", category = ProjectCategory.SHOP, room = defaultRoom)
       val layoutRes =
@@ -217,7 +220,9 @@ class AiClientRobolectricTest {
       {
         "data": [
           {"id": "~recursive/flint-latest:free", "name": "Recursive: Flint Latest (free)"},
-          {"id": "google/gemma-4-31b-it:free", "name": "Google: Gemma 4 31B (free)"},
+          {"id": "meta-llama/llama-guard-4:free", "name": "Llama Guard 4 (free)"},
+          {"id": "google/image-only:free", "name": "Image Only (free)", "architecture": {"output_modalities": ["image"]}},
+          {"id": "google/gemma-4-31b-it:free", "name": "Google: Gemma 4 31B (free)", "architecture": {"output_modalities": ["text"]}},
           {"id": "openai/gpt-4o", "name": "OpenAI: GPT-4o"},
           {"id": "openrouter/free", "name": "Free Models Router"},
           {"id": "z-ai/glm-5.3:free", "name": "Z.ai: GLM 5.3 (free)"}
@@ -233,6 +238,8 @@ class AiClientRobolectricTest {
     assertTrue(models.any { it.first == "google/gemma-4-31b-it:free" && it.second == "Gemma 4 31B (free)" })
     assertTrue(models.none { it.first.startsWith("~") })
     assertTrue(models.none { it.first == "openai/gpt-4o" })
+    assertTrue(models.none { it.first.contains("guard") })
+    assertTrue(models.none { it.first.contains("image-only") })
   }
 
   @Test
@@ -273,15 +280,22 @@ class AiClientRobolectricTest {
       assertTrue(sys.contains("door/shutter/archway"))
       assertTrue(sys.contains("low tokens"))
       assertTrue(sys.contains("ask 1-2 short questions"))
+      assertTrue(sys.contains("Make layout efficiently"))
+      assertTrue(sys.contains("zero overlap"))
+      assertTrue(sys.contains(">=30in walkways"))
+      assertTrue(sys.contains("tall units flush on walls"))
       assertTrue("System prompt should stay compact (< 700 chars)", sys.length < 700)
 
       var sentMaxTokens = -1
+      var sentReasoningEffort = ""
       val mockClient =
         OkHttpClient.Builder()
           .addInterceptor { chain ->
             val buf = Buffer()
             chain.request().body?.writeTo(buf)
-            sentMaxTokens = JSONObject(buf.readUtf8()).getInt("max_tokens")
+            val json = JSONObject(buf.readUtf8())
+            sentMaxTokens = json.getInt("max_tokens")
+            sentReasoningEffort = json.optJSONObject("reasoning")?.optString("effort").orEmpty()
             val body =
               """{"choices":[{"message":{"role":"assistant","content":"What room size and key items do you need?"}}]}"""
             Response.Builder()
@@ -302,8 +316,121 @@ class AiClientRobolectricTest {
           customApiKey = "sk-or-v1-unit",
         )
       val proj = LayoutProject(id = "p2", name = "Shop", category = ProjectCategory.SHOP, room = defaultRoom)
-      val res = AiClient.generateLayoutAdvice(cfg, "Help me plan", proj, MeasurementUnit.FT_IN, mockClient)
+      val res = AiClient.generateLayoutAdvice(cfg, "Help me plan", proj, MeasurementUnit.FT_IN, mockClient, retryDelayMs = 0L)
       assertTrue(res.isSuccess)
-      assertEquals(1200, sentMaxTokens)
+      assertEquals(4096, sentMaxTokens)
+      assertEquals("low", sentReasoningEffort)
+    }
+
+  @Test
+  fun `openrouter auto-model retries once on reasoning budget exhaustion and strips unclosed think`() =
+    runBlocking {
+      val seenMaxTokens = mutableListOf<Int>()
+      val seenHasReasoning = mutableListOf<Boolean>()
+      var callCount = 0
+
+      val mockClient =
+        OkHttpClient.Builder()
+          .addInterceptor { chain ->
+            callCount++
+            val buf = Buffer()
+            chain.request().body?.writeTo(buf)
+            val reqJson = JSONObject(buf.readUtf8())
+            seenMaxTokens.add(reqJson.getInt("max_tokens"))
+            seenHasReasoning.add(reqJson.has("reasoning"))
+
+            val body =
+              if (callCount == 1) {
+                // First call hits token budget inside an unclosed <think> block with empty final reply
+                """
+                {
+                  "model": "qwen/qwen3-235b-a22b:free",
+                  "choices": [{
+                    "finish_reason": "length",
+                    "message": {
+                      "role": "assistant",
+                      "content": "<think>Let me calculate the exact shop aisle spacing and counter coordinates..."
+                    }
+                  }]
+                }
+                """.trimIndent()
+              } else {
+                """
+                {
+                  "model": "google/gemma-4-31b-it:free",
+                  "choices": [{
+                    "finish_reason": "stop",
+                    "message": {
+                      "role": "assistant",
+                      "content": "Efficient shop layout.\n```json\n{\"title\":\"Efficient Shop\",\"room\":{\"widthIn\":120,\"lengthIn\":120,\"wallHeightIn\":96},\"objects\":[{\"name\":\"Cashier Counter\",\"widthIn\":42,\"depthIn\":22,\"heightIn\":40,\"elevationIn\":0,\"xIn\":6,\"yIn\":10,\"rotation\":0,\"color\":\"#0F766E\",\"category\":\"Shop\"}]}\n```"
+                    }
+                  }]
+                }
+                """.trimIndent()
+              }
+
+            Response.Builder()
+              .request(chain.request())
+              .protocol(Protocol.HTTP_1_1)
+              .code(200)
+              .message("OK")
+              .body(body.toResponseBody("application/json".toMediaType()))
+              .build()
+          }
+          .build()
+
+      val cfg =
+        AiConfig(
+          providerType = AiProviderType.OPENROUTER_FREE,
+          baseUrl = AiProviderType.OPENROUTER_FREE.defaultBaseUrl,
+          modelId = "openrouter/free",
+          customApiKey = "sk-or-v1-unit",
+        )
+      val proj = LayoutProject(id = "p3", name = "Shop", category = ProjectCategory.SHOP, room = defaultRoom)
+      val res = AiClient.generateLayoutAdvice(cfg, "Make an efficient shop layout", proj, MeasurementUnit.FT_IN, mockClient, retryDelayMs = 0L)
+      assertTrue(res.isSuccess)
+      assertEquals(2, callCount)
+      assertEquals(listOf(4096, 6144), seenMaxTokens)
+      assertEquals(listOf(true, false), seenHasReasoning)
+      assertEquals("Efficient Shop", res.getOrThrow().suggestedTitle)
+      assertEquals(1, res.getOrThrow().suggestedObjects?.size)
+    }
+
+  @Test
+  fun `openrouter auto-model recovers from HTTP 400 reasoning rejection and HTTP 200 embedded provider error`() =
+    runBlocking {
+      var attempt = 0
+      val mockClient =
+        OkHttpClient.Builder()
+          .addInterceptor { chain ->
+            attempt++
+            val (code, body) =
+              when (attempt) {
+                1 -> 400 to """{"error":{"message":"Unknown parameter: reasoning","code":400}}"""
+                2 -> 200 to """{"error":{"message":"Provider returned error","code":502}}"""
+                else -> 200 to """{"choices":[{"message":{"role":"assistant","content":"Ready to help plan your shop."}}]}"""
+              }
+            Response.Builder()
+              .request(chain.request())
+              .protocol(Protocol.HTTP_1_1)
+              .code(code)
+              .message(if (code == 200) "OK" else "Error")
+              .body(body.toResponseBody("application/json".toMediaType()))
+              .build()
+          }
+          .build()
+
+      val cfg =
+        AiConfig(
+          providerType = AiProviderType.OPENROUTER_FREE,
+          baseUrl = AiProviderType.OPENROUTER_FREE.defaultBaseUrl,
+          modelId = "openrouter/auto",
+          customApiKey = "sk-or-v1-unit",
+        )
+      val proj = LayoutProject(id = "p4", name = "Shop", category = ProjectCategory.SHOP, room = defaultRoom)
+      val res = AiClient.generateLayoutAdvice(cfg, "Give tips", proj, MeasurementUnit.FT_IN, mockClient, retryDelayMs = 0L)
+      assertTrue(res.isSuccess)
+      assertEquals(3, attempt)
+      assertEquals("Ready to help plan your shop.", res.getOrThrow().explanation)
     }
 }

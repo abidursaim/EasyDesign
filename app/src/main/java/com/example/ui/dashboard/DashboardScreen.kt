@@ -620,8 +620,8 @@ fun DashboardScreen(
           )
           DashboardMoreRow(
             icon = Icons.Default.ReceiptLong,
-            title = "Price Shortlist & 2D Estimate",
-            subtitle = "Edit prices, pick currency & export PNG/PDF",
+            title = "Export or Share",
+            subtitle = "Photo (PNG) or PDF with object spaces & optional price shortlist",
             onClick = {
               showMoreSheet = false
               onOpenPriceShortlistProject(activeProj.id)
@@ -1016,7 +1016,7 @@ private fun ProjectDashboardCard(
         Box {
           IconButton(
             onClick = { showCardMenu = true },
-            modifier = Modifier.size(40.dp).testTag("project_menu_${project.id}"),
+            modifier = Modifier.testTag("project_menu_${project.id}"),
           ) {
             Icon(Icons.Default.MoreVert, contentDescription = "Project options")
           }
@@ -1030,7 +1030,7 @@ private fun ProjectDashboardCard(
               },
             )
             DropdownMenuItem(
-              text = { Text("Price Shortlist & 2D Sheet") },
+              text = { Text("Export or Share") },
               leadingIcon = { Icon(Icons.Default.ReceiptLong, contentDescription = null) },
               onClick = {
                 showCardMenu = false
@@ -1168,7 +1168,7 @@ private fun EmptyGuideStep(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CreateProjectDialog(
+internal fun CreateProjectDialog(
   isFirstProject: Boolean,
   measurementUnit: MeasurementUnit,
   onDismiss: () -> Unit,
@@ -1176,13 +1176,13 @@ private fun CreateProjectDialog(
 ) {
   var category by remember { mutableStateOf(ProjectCategory.SHOP) }
   var name by remember { mutableStateOf("") }
-  var widthIn by remember { mutableStateOf(category.defaultRoom.widthIn.toString()) }
-  var lengthIn by remember { mutableStateOf(category.defaultRoom.lengthIn.toString()) }
-  var wallHIn by remember { mutableStateOf(category.defaultRoom.wallHeightIn.toString()) }
+  var widthIn by remember { mutableStateOf("") }
+  var lengthIn by remember { mutableStateOf("") }
   var includeStarter by remember { mutableStateOf(false) }
 
-  val safeW = (widthIn.toIntOrNull() ?: category.defaultRoom.widthIn).coerceIn(24, 1200)
-  val safeL = (lengthIn.toIntOrNull() ?: category.defaultRoom.lengthIn).coerceIn(24, 1200)
+  val parsedW = widthIn.toIntOrNull()
+  val parsedL = lengthIn.toIntOrNull()
+  val hasValidSize = parsedW != null && parsedL != null && parsedW in 24..1200 && parsedL in 24..1200
   val placeholderName =
     when (category) {
       ProjectCategory.SHOP -> "e.g. Corner Retail Shop"
@@ -1199,7 +1199,7 @@ private fun CreateProjectDialog(
         Text(if (isFirstProject) "Create Your First Project" else "Create New Project")
         Text(
           if (isFirstProject) "Step 1: Name your space and enter room size."
-          else "Configure your room dimensions to open the 2D/3D studio.",
+          else "Enter your room dimensions to open the 2D/3D studio.",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -1218,12 +1218,7 @@ private fun CreateProjectDialog(
           ProjectCategory.entries.forEach { cat ->
             FilterChip(
               selected = category == cat,
-              onClick = {
-                category = cat
-                widthIn = cat.defaultRoom.widthIn.toString()
-                lengthIn = cat.defaultRoom.lengthIn.toString()
-                wallHIn = cat.defaultRoom.wallHeightIn.toString()
-              },
+              onClick = { category = cat },
               label = { Text(cat.label) },
             )
           }
@@ -1242,26 +1237,37 @@ private fun CreateProjectDialog(
             value = widthIn,
             onValueChange = { widthIn = it.filter(Char::isDigit).take(4) },
             label = { Text("Width (in)") },
+            placeholder = { Text("Enter") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             singleLine = true,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).testTag("new_project_width_input"),
           )
           OutlinedTextField(
             value = lengthIn,
             onValueChange = { lengthIn = it.filter(Char::isDigit).take(4) },
             label = { Text("Length (in)") },
+            placeholder = { Text("Enter") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             singleLine = true,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).testTag("new_project_length_input"),
           )
         }
         Surface(
-          shape = RoundedCornerShape(10.dp),
+          shape = RoundedCornerShape(8.dp),
           color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
           modifier = Modifier.fillMaxWidth(),
         ) {
+          val previewText =
+            when {
+              parsedW != null && parsedL != null && parsedW in 24..1200 && parsedL in 24..1200 ->
+                "Preview: ${UnitFormat.formatRoomSizeBadge(parsedW, parsedL, measurementUnit)} · Area: ${UnitFormat.formatArea(parsedW * parsedL, measurementUnit)}"
+              (parsedW != null && parsedW < 24) || (parsedL != null && parsedL < 24) ->
+                "Minimum width & length is 24 in (2 ft)"
+              else -> "Enter room width & length in inches (24–1200 in)"
+            }
           Text(
-            "Preview: ${UnitFormat.formatRoomSizeBadge(safeW, safeL, measurementUnit)} · Area: ${UnitFormat.formatArea(safeW * safeL, measurementUnit)}",
+            previewText,
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
@@ -1282,15 +1288,18 @@ private fun CreateProjectDialog(
     confirmButton = {
       Button(
         onClick = {
+          val w = (parsedW ?: 24).coerceIn(24, 1200)
+          val l = (parsedL ?: 24).coerceIn(24, 1200)
           onCreate(
             name.ifBlank { "${category.label} Layout" },
             category,
-            safeW,
-            safeL,
-            (wallHIn.toIntOrNull() ?: category.defaultRoom.wallHeightIn).coerceIn(48, 240),
+            w,
+            l,
+            category.defaultRoom.wallHeightIn,
             includeStarter,
           )
         },
+        enabled = hasValidSize,
         colors = ButtonDefaults.buttonColors(containerColor = VermilionAccent),
         modifier = Modifier.testTag("confirm_create_project_button"),
       ) {

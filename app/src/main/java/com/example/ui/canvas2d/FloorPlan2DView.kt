@@ -112,15 +112,15 @@ fun FloorPlan2DView(
 
   fun fitRoomToView(size: IntSize, room: RoomConfig) {
     if (size.width <= 0 || size.height <= 0) return
-    val padLeft = 82f
-    val padTop = 84f
-    val padRight = 52f
-    val padBottom = 52f // Dock & inspector live below viewport so no overlap padding needed
+    val padLeft = 58f
+    val padTop = 44f
+    val padRight = 20f
+    val padBottom = 16f // Dock & inspector live below viewport so canvas uses maximum area
     val availW = (size.width - padLeft - padRight).coerceAtLeast(100f)
     val availH = (size.height - padTop - padBottom).coerceAtLeast(100f)
     val sx = availW / room.widthIn.toFloat()
     val sy = availH / room.lengthIn.toFloat()
-    val bestScale = min(sx, sy).coerceIn(1.5f, 24f)
+    val bestScale = min(sx, sy).coerceIn(1.5f, 28f)
     scalePxPerIn = bestScale
     val roomWpx = room.widthIn * bestScale
     val roomHpx = room.lengthIn * bestScale
@@ -284,7 +284,9 @@ fun FloorPlan2DView(
                   }
                   if (shutterDragMode == 0 && !isMultiTouch && totalDragPx.getDistance() < 14f) {
                     if (hitObj == null) {
-                      onSelectObject(null)
+                      if (!isSpaceMode) {
+                        onSelectObject(null)
+                      }
                       lastTapObjId = null
                     } else if (!isSpaceMode) {
                       val now = System.currentTimeMillis()
@@ -437,7 +439,7 @@ fun FloorPlan2DView(
 
                       snapGuideX = matchedX
                       snapGuideY = matchedY
-                      onMoveObject(draggingObjId!!, finalX, finalY)
+                      onMoveObject(draggingObjId, finalX, finalY)
                     }
                     change.consume()
                   }
@@ -693,38 +695,38 @@ fun FloorPlan2DView(
       }
     }
 
-    // Minimalist hairline canvas utility pills (Top-Start)
+    // Slim hairline canvas utility pills (Top-Start)
     Row(
-      modifier = Modifier.align(Alignment.TopStart).padding(12.dp),
-      horizontalArrangement = Arrangement.spacedBy(6.dp),
+      modifier = Modifier.align(Alignment.TopStart).padding(horizontal = 8.dp, vertical = 0.dp),
+      horizontalArrangement = Arrangement.spacedBy(5.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Surface(
         onClick = { fitRoomToView(canvasSize, state.room) },
-        shape = RoundedCornerShape(8.dp),
-        color = colorScheme.surface,
+        shape = RoundedCornerShape(6.dp),
+        color = colorScheme.surface.copy(alpha = 0.92f),
         border = BorderStroke(1.dp, colorScheme.outline),
         modifier = Modifier.testTag("fit_room_button"),
       ) {
         Row(
-          modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+          modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
           Icon(
             Icons.Default.CenterFocusStrong,
             contentDescription = "Fit room",
-            modifier = Modifier.size(15.dp),
+            modifier = Modifier.size(14.dp),
             tint = colorScheme.onSurfaceVariant,
           )
-          Text("Fit", style = MaterialTheme.typography.labelMedium, color = colorScheme.onSurface)
+          Text("Fit", style = MaterialTheme.typography.labelSmall, color = colorScheme.onSurface)
         }
       }
 
       Surface(
         onClick = onToggleSnap,
-        shape = RoundedCornerShape(8.dp),
-        color = if (state.snap1Inch) colorScheme.primaryContainer else colorScheme.surface,
+        shape = RoundedCornerShape(6.dp),
+        color = if (state.snap1Inch) colorScheme.primaryContainer else colorScheme.surface.copy(alpha = 0.92f),
         border =
           BorderStroke(
             1.dp,
@@ -733,19 +735,19 @@ fun FloorPlan2DView(
         modifier = Modifier.testTag("snap_toggle_button"),
       ) {
         Row(
-          modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+          modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
           Icon(
             Icons.Default.GridOn,
             contentDescription = if (state.snap1Inch) "1 inch snap" else "6 inch snap",
-            modifier = Modifier.size(15.dp),
+            modifier = Modifier.size(14.dp),
             tint = if (state.snap1Inch) colorScheme.primary else colorScheme.onSurfaceVariant,
           )
           Text(
             if (state.snap1Inch) "1\" Snap" else "6\" Snap",
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelSmall,
             color = if (state.snap1Inch) colorScheme.primary else colorScheme.onSurfaceVariant,
           )
         }
@@ -1201,32 +1203,48 @@ private fun DrawScope.drawLayoutObject2D(
     }
   }
 
-  // Labels inside box
+  // Labels inside box (rotate -90° vertically when object is taller than wide)
   val cx = left + w / 2f
   val cy = top + h / 2f
-  if (w >= 46f && h >= 28f) {
+  val isVertical = h > w * 1.15f
+  val spanAlong = if (isVertical) h else w
+  val spanAcross = if (isVertical) w else h
+  if (spanAlong >= 40f && spanAcross >= 20f) {
+    val native = drawContext.canvas.nativeCanvas
+    if (isVertical) {
+      native.save()
+      native.rotate(-90f, cx, cy)
+    }
+    val titleSize = min(spanAcross * 0.34f, spanAlong * 0.17f).coerceIn(13f, 26f)
     labelPaint.color = onSurfaceColor.toArgb()
-    labelPaint.textSize = (min(w, h) * 0.22f).coerceIn(19f, 28f)
-    val maxChars = (w / (labelPaint.textSize * 0.55f)).toInt().coerceAtLeast(4)
+    labelPaint.textSize = titleSize
+    val maxChars = (spanAlong * 0.88f / (titleSize * 0.54f)).toInt().coerceAtLeast(3)
     val displayName =
-      if (obj.name.length > maxChars) obj.name.take(maxChars - 1) + "…" else obj.name
-    drawContext.canvas.nativeCanvas.drawText(
-      displayName,
-      cx,
-      cy - if (h >= 50f) 4f else -6f,
-      labelPaint,
-    )
-    if (h >= 50f) {
-      monoPaint.color = onSurfaceColor.copy(alpha = 0.75f).toArgb()
-      monoPaint.textSize = 20f
-      val sizeTag = UnitFormat.formatObjectSizeTag(obj.effectiveWidthIn, obj.effectiveDepthIn, unit)
-      val dimText =
-        if (isElevated) {
-          "$sizeTag ↑${UnitFormat.formatDimension(obj.elevationIn, unit)}"
-        } else {
-          sizeTag
-        }
-      drawContext.canvas.nativeCanvas.drawText(dimText, cx, cy + 20f, monoPaint)
+      if (obj.name.length > maxChars) obj.name.take((maxChars - 1).coerceAtLeast(2)) + "…"
+      else obj.name
+    val sizeTag = UnitFormat.formatObjectSizeTag(obj.effectiveWidthIn, obj.effectiveDepthIn, unit)
+    val dimText =
+      if (isElevated) "$sizeTag ↑${UnitFormat.formatDimension(obj.elevationIn, unit)}"
+      else sizeTag
+    val dimSize = (titleSize * 0.82f).coerceIn(11f, 20f)
+
+    if (spanAcross >= 38f) {
+      native.drawText(
+        displayName,
+        cx,
+        cy - dimSize * 0.32f,
+        labelPaint,
+      )
+      monoPaint.color = onSurfaceColor.copy(alpha = 0.78f).toArgb()
+      monoPaint.textSize = dimSize
+      native.drawText(dimText, cx, cy + dimSize * 0.92f, monoPaint)
+    } else {
+      val combined = "$displayName $dimText"
+      val line = if (combined.length <= maxChars) combined else displayName
+      native.drawText(line, cx, cy + titleSize * 0.35f, labelPaint)
+    }
+    if (isVertical) {
+      native.restore()
     }
   }
 }

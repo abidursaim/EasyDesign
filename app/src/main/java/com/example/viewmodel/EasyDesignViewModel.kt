@@ -1059,28 +1059,42 @@ class EasyDesignViewModel(application: Application) : AndroidViewModel(applicati
     return filename to content
   }
 
-  fun exportPricedLayoutPng(projectId: String? = null): Pair<String, ByteArray> {
+  fun exportPricedLayoutPng(
+    projectId: String? = null,
+    includeSpaces: Boolean = true,
+    includePriceShortlist: Boolean = true,
+  ): Pair<String, ByteArray> {
     val current = syncActiveProjectInList(_state.value)
     val proj = resolveProjectForExport(projectId)
-    val filename = "${projectSlug(proj)}_priced_2d.png"
+    val suffix = if (includePriceShortlist) "priced_2d" else "layout_spaces"
+    val filename = "${projectSlug(proj)}_$suffix.png"
     val bytes =
-      PricedLayoutExporter.renderPricedLayoutPng(
+      PricedLayoutExporter.renderLayoutPng(
         project = proj,
         currencySymbol = current.activeCurrencySymbol,
         unit = current.measurementUnit,
+        includeSpaces = includeSpaces,
+        includePriceShortlist = includePriceShortlist,
       )
     return filename to bytes
   }
 
-  fun exportPricedLayoutPdf(projectId: String? = null): Pair<String, ByteArray> {
+  fun exportPricedLayoutPdf(
+    projectId: String? = null,
+    includeSpaces: Boolean = true,
+    includePriceShortlist: Boolean = true,
+  ): Pair<String, ByteArray> {
     val current = syncActiveProjectInList(_state.value)
     val proj = resolveProjectForExport(projectId)
-    val filename = "${projectSlug(proj)}_priced_2d.pdf"
+    val suffix = if (includePriceShortlist) "priced_2d" else "layout_spaces"
+    val filename = "${projectSlug(proj)}_$suffix.pdf"
     val bytes =
-      PricedLayoutExporter.renderPricedLayoutPdf(
+      PricedLayoutExporter.renderLayoutPdf(
         project = proj,
         currencySymbol = current.activeCurrencySymbol,
         unit = current.measurementUnit,
+        includeSpaces = includeSpaces,
+        includePriceShortlist = includePriceShortlist,
       )
     return filename to bytes
   }

@@ -29,7 +29,24 @@ fun ChangelogDialog(onDismiss: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
         VersionNoteCard(
-          version = "v1.5.0 (Current)",
+          version = "v1.6.0 (Current)",
+          date = "2026-12-20",
+          bullets =
+            listOf(
+              "Maximized Canvas & Slim Toolbars: slimmer top viewing bar and bottom objects dock, plus a full-width non-sliding 2D | 3D | Split bar where every option stays visible.",
+              "Renamed Price Shortlist to Export or Share: export or share a high-res Photo (PNG) or A4 PDF of the layout with spaces between objects, then choose whether to include the Price Shortlist.",
+              "Select 2+ Object Spacing: new Select 2+ mode with a live bottom readout banner lets you pick two or more objects and inspect exact distances between them in 2D and 3D.",
+              "Non-Movable Objects in 3D View: 3D view keeps orbit, zoom, pan, tap selection, and double-tap gap reveal while locking objects against accidental dragging.",
+              "Vertical Labels for Vertical Objects: tall vertical objects automatically rotate their name and size labels vertically in both the 2D canvas and PNG/PDF exports.",
+              "Floating Bar Delete Action: added a direct Delete icon button to the selected object's floating inspector bar.",
+              "Tighter Editor Spacing & Light-Theme Icon: reduced vertical gaps between top and bottom editor sections, polished card/touch targets, and refreshed the app icon to a light-theme architectural studio design.",
+              "New Shop & Studio Presets: added Chair, Small Sitting Stool, Customer Bench, Computer / POS, Printer / Billing Stand, Shelfed Almirah, Cashier Counter, and Display Showcase.",
+              "No Default Size in Create Project: room width and length now start empty and validate (24–1200 in) before enabling creation.",
+              "OpenRouter Auto-Model Reliability: expanded reasoning token budgets with automatic retry on budget exhaustion, HTTP-400 reasoning fallback, HTTP-200 error detection, unclosed <think> handling, non-text model filtering, and efficient layout instructions.",
+            ),
+        )
+        VersionNoteCard(
+          version = "v1.5.0",
           date = "2026-12-19",
           bullets =
             listOf(

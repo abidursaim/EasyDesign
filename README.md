@@ -5,18 +5,18 @@
 **Architectural 2D Floor-Plan, 3D Cutaway & Cost-Sheet Studio for Android**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-E04F33.svg?style=for-the-badge)](LICENSE)
-[![Version](https://img.shields.io/badge/Version-v1.5.0-111111.svg?style=for-the-badge)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-v1.6.0-111111.svg?style=for-the-badge)](CHANGELOG.md)
 [![Android](https://img.shields.io/badge/Android-API%2024%2B-3DDC84.svg?style=for-the-badge&logo=android&logoColor=white)](app/build.gradle.kts)
 [![Kotlin](https://img.shields.io/badge/Kotlin-Compose%20%2B%20OpenGL%20ES%202.0-7F52FF.svg?style=for-the-badge&logo=kotlin&logoColor=white)](app/build.gradle.kts)
 [![APK Release](https://img.shields.io/badge/Workflow-Build%20%26%20Release%20APK-E04F33.svg?style=for-the-badge)](.github/workflows/build-apk.yml)
 
-Design shops, rooms, houses, offices, and kitchens **privacy-first & offline** with crisp blueprint drafting accuracy, real-time 3D cutaway visualization, compact swipeable **Space View** / **Overall** / viewing mode overlays, itemized **Price Shortlist** cost sheets exported as **PNG & PDF**, optional user-supplied **OpenRouter / Custom AI** with a moveable realtime floating AI button, toggleable AES-256 encrypted local backups, `allowBackup="false"`, and industry-standard CAD export—**zero trackers, zero bundled APIs or credentials, 100% open source under the MIT License**.
+Design shops, rooms, houses, offices, and kitchens **privacy-first & offline** with crisp blueprint drafting accuracy, real-time 3D cutaway visualization, **Select 2+** multi-object spacing, **Export or Share** (PNG/PDF layout sheets with object clearances and optional itemized **Price Shortlist**), optional user-supplied **OpenRouter / Custom AI** with a moveable realtime floating AI button, toggleable AES-256 encrypted local backups, `allowBackup="false"`, and industry-standard CAD export—**zero trackers, zero bundled APIs or credentials, 100% open source under the MIT License**.
 
 </div>
 
 ---
 
-## Screenshots (v1.4.0–v1.5.0)
+## Screenshots (v1.4.0–v1.6.0)
 
 | Projects Dashboard | 2D Floor Plan & Space Modes | 3D Cutaway & Clearances | Auto-Updates & Local Vault |
 | :---: | :---: | :---: | :---: |
@@ -29,9 +29,9 @@ Design shops, rooms, houses, offices, and kitchens **privacy-first & offline** w
 
 ```text
 [ 5-Page Welcome Setup ] ──▶ [ Projects Dashboard ] ──(Tap Project)──▶ [ 2D / 3D / Split Workspace ]
-  (Privacy + Preferences)     • Floating Nav Bar (low-radius)           • Row 2: [2D|3D|Split]  [Price Shortlist]
-                              • Optional AI Nudge (max 2x)              • Row 3: [Space View|Overall|Off|Nearest|To Endings|All]
-                              • Full Delete + Starter Recovery          • Moveable Realtime Floating AI Button (when configured)
+  (Privacy + Preferences)     • Floating Nav Bar (low-radius)           • Row 1: [Dashboard] [Room] [Unit] [Export/Share] [Menu]
+                              • Optional AI Nudge (max 2x)              • Row 2: [   2D   |   3D   |   Split   ] (full-width)
+                              • Full Delete + Starter Recovery          • Row 3: [Select 2+ | Overall | Off | Nearest | Endings | All]
 ```
 
 ---
@@ -42,16 +42,18 @@ Design shops, rooms, houses, offices, and kitchens **privacy-first & offline** w
 | :--- | :--- |
 | **Privacy-First Posture** | `android:allowBackup="false"` with explicit exclusions in `backup_rules.xml` & `data_extraction_rules.xml`. Zero analytics, zero trackers, zero bundled keys, and strictly opt-in network calls. |
 | **5-Page Welcome Setup** | Swipeable onboarding covering privacy guarantees, core features, live preference setup (**Unit**, **Currency + Auto-Detect**, **Theme**), **Auto-Backup**, and optional **AI** setup. |
-| **Dashboard & AI Nudge** | Organize **Shop**, **Room**, **House**, **Office**, and **Kitchen** layouts with live mini-blueprint previews, crisp low-radius cards, cost badges, and a dismissible optional AI setup card shown up to 2 times for fresh installs. |
-| **Compact Swipeable Header** | Single-row **`2D | 3D | Split` + `Price Shortlist`**, plus a unified compact swipeable **Viewing Options** bar (**Space View**, **Overall**, **Off**, **Nearest**, **To Endings**, **All**). |
+| **Maximized Workspace & Full-Width Mode Bar** | Slim top viewing bar and bottom objects dock give the layout maximum screen space, paired with a full-width non-sliding **`2D \| 3D \| Split`** bar where all 3 modes stay visible. |
+| **Select 2+ & Vertical Labels** | Tap **`Select 2+`** to pick multiple objects and inspect exact spacing between them in 2D/3D with a live banner; tall vertical objects render rotated vertical labels in 2D and exports. |
+| **Non-Movable 3D & Floating Delete** | 3D view supports orbit, zoom, pan, tap-select, and double-tap gap reveal with objects locked against accidental moves; the selected-item floating bar includes a direct **Delete** button. |
+| **Export or Share (PNG/PDF + Price Shortlist)** | Export or share a high-res Photo (**PNG**) or **A4 PDF** of your layout with object spacing callouts, then choose whether to attach your auto-currency **Price Shortlist**. |
 | **Streamlined Editor Menu** | Focused hamburger menu while editing—removes Navigation, Backup & Encryption, Space View/Mode toggles, Room Reset, and extra bottom buttons except **Quick Guides & Tips**. |
 | **Realtime Floating AI Button** | Moveable, removable bottom-right floating AI pill inside the working area showing live progress and elapsed seconds when an AI provider is added (restore anytime inside AI sheet). |
 | **11 Door & Opening Types** | Normal sideways In/Out doors, double swing, slider, double glass slider, roll-up shutter, glass shop door, bi-fold, and open archway with distinct 2D/3D/CAD symbols. |
 | **Double-Tap Gap Reveal** | **Double-tap any object** in 2D/3D to toggle spacing lines to other objects (even with the streamlined viewing modes). |
-| **Auto-Currency & Cost Sheets** | Detects local currency (Network ISO → SIM ISO → Locale) with manual **Auto-Detect** button; export **2D Priced Plan** as **PNG** or **A4 PDF**. |
 | **Vault, Auto-Backup & Updates** | Toggleable **AES-256-GCM** encryption, scheduled local **Auto-Backup** snapshots with retention limits, and built-in **GitHub Releases Auto-Updater** (download & self-install APKs). |
 | **CAD Software Export** | Export any project to **AutoCAD / LibreCAD 2D DXF (`AC1015`)**, **Wavefront 3D OBJ**, and **Vector SVG** with selectable physical scale (`in`, `cm`, `mm`, `m`). |
-| **Crisp Studio UI** | Material 3 `AppShapes` tuned for architectural clarity with reduced corner radii (`4.dp–12.dp`) and **System / Light / Dark** themes. |
+| **Crisp Studio UI & Light Icon** | Material 3 `AppShapes` tuned for architectural clarity (`4.dp–12.dp`), tighter editor header/tray spacing, light-theme architectural app icon, and **System / Light / Dark** themes. |
+| **Shop Presets & Clean New Projects** | Built-in shop/studio presets (`Chair`, `Small Sitting Stool`, `Customer Bench`, `Computer / POS`, `Shelfed Almirah`, `Cashier Counter`, `Display Showcase`, etc.) and blank room-size fields when creating a project (validated `24–1200 in`). |
 
 ---
 
@@ -60,7 +62,7 @@ Design shops, rooms, houses, offices, and kitchens **privacy-first & offline** w
 | Provider | Default State | Notes |
 | :--- | :--- | :--- |
 | **Offline Mode** *(Default)* | **Active on First Launch** | Zero network calls, zero developer API keys, zero Firebase/cloud dependencies. |
-| **OpenRouter Free** | User-configured key (`openrouter.ai/keys`) | Pre-configured for `openrouter/free` auto-router plus **Sync Live List** to pull active `:free` models. |
+| **OpenRouter Free** | User-configured key (`openrouter.ai/keys`) | Pre-configured for `openrouter/free` auto-router with **Sync Live List**, automatic reasoning-budget/error retries, unclosed `<think>` recovery, and efficient layout prompting. |
 | **Groq / OpenAI / Together** | User-configured key | Pre-filled endpoints ready for your own API key. |
 | **Ollama / LM Studio / Custom** | Optional local URL | Point to any OpenAI-compatible `/v1/chat/completions` URL (e.g., `http://10.0.2.2:11434/v1/chat/completions`). |
 

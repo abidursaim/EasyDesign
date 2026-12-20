@@ -88,31 +88,33 @@ fun ContextualInspectorCard(
   onOpenMaximizedEdit: () -> Unit,
   onClose: () -> Unit,
   onRotate90: (String) -> Unit,
+  onDelete: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   Surface(
     modifier = modifier,
-    shape = RoundedCornerShape(10.dp),
+    shape = RoundedCornerShape(8.dp),
     color = MaterialTheme.colorScheme.surface.copy(alpha = if (isDragging) 0.88f else 1f),
     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
   ) {
-    // Minimized single-line pill bar while selecting or moving objects; double-tap or tap Tune to maximize
+    // Slim single-line pill bar while selecting or moving objects; double-tap or tap Tune to maximize
     Row(
       modifier =
         Modifier.fillMaxWidth()
           .clickable { onOpenMaximizedEdit() }
-          .padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+          .padding(start = 10.dp, end = 2.dp),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
       Box(
         modifier =
-          Modifier.size(14.dp)
+          Modifier.size(12.dp)
             .clip(CircleShape)
             .background(UnitFormat.parseHexColor(obj.color))
             .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
       )
-      Column(modifier = Modifier.weight(1f)) {
+      Spacer(Modifier.width(4.dp))
+      Column(modifier = Modifier.weight(1f).padding(vertical = 2.dp)) {
         Text(
           text =
             if (obj.price > 0.0) "${obj.name} · ${UnitFormat.formatPrice(obj.price, currencySymbol)}"
@@ -123,7 +125,7 @@ fun ContextualInspectorCard(
         )
         Text(
           text =
-            "${UnitFormat.formatObjectSizeTag(obj.effectiveWidthIn, obj.effectiveDepthIn, measurementUnit)} · Double-tap to show/hide spaces · Tune to edit",
+            "${UnitFormat.formatObjectSizeTag(obj.effectiveWidthIn, obj.effectiveDepthIn, measurementUnit)} · Double-tap spaces",
           style = MaterialTheme.typography.labelSmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           maxLines = 1,
@@ -132,13 +134,13 @@ fun ContextualInspectorCard(
       }
       IconButton(
         onClick = { onRotate90(obj.id) },
-        modifier = Modifier.size(40.dp).testTag("mini_rotate_button"),
+        modifier = Modifier.testTag("mini_rotate_button"),
       ) {
         Icon(Icons.Default.RotateRight, contentDescription = "Rotate 90", modifier = Modifier.size(18.dp))
       }
       IconButton(
         onClick = onOpenMaximizedEdit,
-        modifier = Modifier.size(40.dp).testTag("inspector_expand_button"),
+        modifier = Modifier.testTag("inspector_expand_button"),
       ) {
         Icon(
           Icons.Default.Tune,
@@ -148,8 +150,19 @@ fun ContextualInspectorCard(
         )
       }
       IconButton(
+        onClick = { onDelete(obj.id) },
+        modifier = Modifier.testTag("mini_delete_button"),
+      ) {
+        Icon(
+          Icons.Default.DeleteOutline,
+          contentDescription = "Delete object",
+          tint = ClearanceRed,
+          modifier = Modifier.size(18.dp),
+        )
+      }
+      IconButton(
         onClick = onClose,
-        modifier = Modifier.size(36.dp).testTag("inspector_close_button"),
+        modifier = Modifier.testTag("inspector_close_button"),
       ) {
         Icon(
           Icons.Default.Close,
@@ -226,7 +239,7 @@ fun MaximizedObjectEditSheetContent(
       }
       IconButton(
         onClick = onClose,
-        modifier = Modifier.size(40.dp).testTag("edit_sheet_close_button"),
+        modifier = Modifier.testTag("edit_sheet_close_button"),
       ) {
         Icon(Icons.Default.Close, contentDescription = "Close Edit Sheet")
       }
@@ -588,7 +601,7 @@ private fun NudgePillButton(
 ) {
   IconButton(
     onClick = onClick,
-    modifier = Modifier.size(40.dp).testTag(tag),
+    modifier = Modifier.testTag(tag),
   ) {
     Icon(icon, contentDescription = contentDescription, modifier = Modifier.size(18.dp))
   }

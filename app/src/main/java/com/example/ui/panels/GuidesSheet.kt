@@ -97,9 +97,9 @@ fun GuidesSheetContent(
       GuideItemCard(
         icon = Icons.Default.CompareArrows,
         accent = ClearanceGreen,
-        title = "Viewing Options Stack (Swipeable Header)",
+        title = "Select 2+ Objects & Slim Viewing Bar",
         body =
-          "Swipe the compact viewing bar to pick Space View (multi-select gap checks), Overall (all room clearances), Off, Nearest, To Endings (distances to all 4 walls), or All.",
+          "Tap Select 2+ in the viewing bar to pick two or more objects and measure live spaces between them in 2D and 3D. You can also switch to Overall, Off, Nearest, Endings (distances to all 4 walls), or All. Objects stay locked in 3D view for clean inspection without accidental moves.",
       )
       GuideItemCard(
         icon = Icons.Default.DoorFront,
@@ -111,9 +111,9 @@ fun GuidesSheetContent(
       GuideItemCard(
         icon = Icons.Default.ReceiptLong,
         accent = MaterialTheme.colorScheme.primary,
-        title = "Auto-Detected Currency & Cost Sheets",
+        title = "Export or Share (PNG/PDF + Price Shortlist)",
         body =
-          "EasyDesign detects your local currency automatically from network/SIM/locale settings. Open Price Shortlist to adjust item prices, tap Detect Device Currency anytime, and export a 2D Priced Plan as PNG or A4 PDF.",
+          "Open Export or Share from the top bar or menu to save or share a high-res Photo (PNG) or A4 PDF of your layout with object spacing callouts, then choose whether to include your itemized Price Shortlist.",
       )
       GuideItemCard(
         icon = Icons.Default.Backup,

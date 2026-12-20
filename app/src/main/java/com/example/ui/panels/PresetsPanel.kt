@@ -1,5 +1,6 @@
 package com.example.ui.panels
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,6 +36,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -233,7 +235,8 @@ fun PresetsAndCustomPanel(
         val isChosen = selectedColor == hex
         Box(
           modifier =
-            Modifier.size(40.dp)
+            Modifier.minimumInteractiveComponentSize()
+              .size(40.dp)
               .clip(CircleShape)
               .background(swatchColor)
               .border(
@@ -302,7 +305,8 @@ private fun PresetCard(
   Card(
     onClick = onAdd,
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
-    shape = RoundedCornerShape(12.dp),
+    shape = RoundedCornerShape(8.dp),
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
     modifier = Modifier.fillMaxWidth().testTag("preset_card_${preset.id}"),
   ) {
     Row(

@@ -5,6 +5,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [1.6.0] - 2026-12-20
+
+### Added & Changed
+- **Maximized Viewport & Slim Toolbars:** Slimmed the top viewing bar and bottom quick-add objects bar, tightened 2D fit padding, and expanded the `2D | 3D | Split` switcher into a full-width non-sliding segmented row so all 3 view options remain visible at all times.
+- **Export or Share (Layout + Spaces PNG/PDF + Optional Price Shortlist):** Renamed **Price Shortlist & 2D Estimate** to **Export or Share** in the Editor header, Hamburger Menu, and Dashboard. Users can export or share a high-resolution Photo (PNG) or A4 PDF of the 2D floor plan with spacing lines between objects and choose via confirmation prompt whether to attach the itemized **Price Shortlist** (`Include Price Shortlist` vs `Layout Only`).
+- **Select 2+ Multi-Object Spacing:** Replaced the compact Space View label with **Select 2+** plus a live bottom banner (`select_multi_banner`) with `Clear` and `Done` actions to pick two or more objects in 2D/3D and view exact distances between them.
+- **Non-Movable 3D View (`Room3DView`):** Disabled long-press object dragging in 3D view so objects stay locked while keeping 1-finger orbit, 2-finger pan/zoom, single-tap selection, and double-tap gap reveal.
+- **Vertical Labels on Vertical Objects:** Automatically rotates labels `-90°` vertically on tall vertical objects (`height > width * 1.15`) in both the live 2D canvas (`FloorPlan2DView`) and exported PNG/PDF sheets (`PricedLayoutExporter`).
+- **Floating Inspector Delete Button (`ContextualInspectorCard`):** Added a `Delete` icon button (`mini_delete_button`) directly in the selected object's floating bar alongside `Rotate`, `Tune`, and `Close`, while preserving `48.dp` M3 touch targets.
+- **Tighter Editor Spacing & UI Polish:** Reduced vertical gaps between top header rows and bottom tray sections while preserving `48.dp` touch targets across chips, project menus, and color swatches, with a crisp `8.dp` preset card style.
+- **More Shop & Studio Objects:** Added `Chair`, `Small Sitting Stool`, `Customer Bench`, `Computer / POS`, `Printer / Billing Stand`, `Shelfed Almirah`, `Cashier Counter`, and `Display Showcase` presets plus expanded quick-add dock buttons.
+- **Blank Room Size on New Project:** Removed pre-filled default width/length values in `CreateProjectDialog` and validate inputs (`24–1200 in`) before enabling **Create & Open Studio**.
+- **Light-Theme App Icon:** Updated the adaptive and legacy launcher icons to a clean light-theme architectural cutaway room design (`#F5F6F7`).
+- **OpenRouter Auto-Model & Reasoning Fixes:** Increased token budgets (`1024` ping / `4096` layout with `reasoning.effort = "low"`), handles HTTP-200 embedded provider errors and unclosed `<think>` blocks, automatically retries once on reasoning-budget exhaustion (`6144` tokens), unsupported `reasoning` param (`400`), or transient auto-router errors (`429/502/503/504`), filters non-text/guard models from live sync, and instructs AI to generate efficient, non-overlapping wall-aligned layouts with `>=30in` walkways.
+
+---
+
 ## [1.5.0] - 2026-12-19
 
 ### Added & Changed

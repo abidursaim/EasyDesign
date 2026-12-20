@@ -39,9 +39,9 @@ import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.EditLocationAlt
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.IosShare
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.RoomPreferences
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.FilterChip
@@ -192,11 +192,11 @@ fun TopRightHamburgerDrawer(
 
           HorizontalDivider()
 
-          DrawerSectionTitle(if (isEditingProject) "Estimate, AI & CAD" else "Estimate, AI, Backup & CAD")
+          DrawerSectionTitle(if (isEditingProject) "Export, AI & CAD" else "Export, AI, Backup & CAD")
           DrawerMenuItem(
-            icon = Icons.Default.ReceiptLong,
-            title = "Price Shortlist & 2D Estimate",
-            subtitle = "Edit prices, pick currency & export PNG/PDF",
+            icon = Icons.Default.IosShare,
+            title = "Export or Share",
+            subtitle = "Photo (PNG) or PDF with object spaces & price shortlist",
             accent = VermilionAccent,
             testTag = "drawer_price_shortlist",
             onClick = {
