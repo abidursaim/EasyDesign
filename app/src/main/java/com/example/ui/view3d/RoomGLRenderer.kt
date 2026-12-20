@@ -1,18 +1,19 @@
 package com.example.ui.view3d
 
+import android.graphics.Color
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import com.example.model.CameraPreset
 import com.example.model.ClearanceGap
 import com.example.model.ClearanceMode
-import com.example.model.DoorSwingType
 import com.example.model.EasyDesignState
-import com.example.model.LayoutObject
+import com.example.model.MeasurementUnit
 import com.example.model.ObjectClearances
 import com.example.model.PairwiseGap
 import com.example.model.RoomConfig
 import com.example.model.ShutterConfig
+import com.example.model.UnitFormat
 import com.example.model.WallSide
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -20,13 +21,14 @@ import java.nio.FloatBuffer
 import java.nio.ShortBuffer
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
+import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.sin
 
 class RoomGLRenderer(
   private val isDarkThemeProvider: () -> Boolean,
+  private val onOverlayUpdated: ((Room3DOverlaySnapshot) -> Unit)? = null,
 ) : GLSurfaceView.Renderer {
 
   @Volatile var state: EasyDesignState = EasyDesignState()
@@ -37,10 +39,10 @@ class RoomGLRenderer(
 
   // Orbit camera parameters (in feet, 1 unit = 12 inches)
   @Volatile var azimuthDeg: Float = 38f
-  @Volatile var elevationDeg: Float = 34f
+  @Volatile var elevationDeg: Float = 31f
   @Volatile var distanceFt: Float = 15f
   @Volatile var targetX: Float = 0f
-  @Volatile var targetY: Float = 2.8f
+  @Volatile var targetY: Float = 2.6f
   @Volatile var targetZ: Float = 0f
 
   private val viewMatrix = FloatArray(16)
@@ -56,15 +58,29 @@ class RoomGLRenderer(
   private var programId = 0
   private var aPositionLoc = 0
   private var aNormalLoc = 0
+  private var aUvLoc = 0
   private var uMvpLoc = 0
+  private var uModelLoc = 0
   private var uColorLoc = 0
   private var uUseLightLoc = 0
   private var uLightDirLoc = 0
+  private var uTexLoc = 0
+  private var uUvScaleLoc = 0
 
   private lateinit var cubeVertexBuffer: FloatBuffer
   private lateinit var cubeIndexBuffer: ShortBuffer
   private lateinit var edgeVertexBuffer: FloatBuffer
-  private var dynamicLineBuffer: FloatBuffer = createFloatBuffer(FloatArray(4096 * 6))
+  private lateinit var cylVertexBuffer: FloatBuffer
+  private var cylVertexCount = 0
+  private var dynamicLineBuffer: FloatBuffer = createFloatBuffer(FloatArray(4096 * 3))
+  private val textures = Room3DTextures()
+
+  private val matrixLock = Any()
+  private val invVpMatrixSnapshot = FloatArray(16)
+  private var snapshotWidth = 1
+  private var snapshotHeight = 1
+
+  private val wallThickness = 0.32f
 
   fun applyCameraPreset(preset: CameraPreset, room: RoomConfig, shutter: ShutterConfig) {
     val rw = room.widthIn / 12f
@@ -74,16 +90,16 @@ class RoomGLRenderer(
     when (preset) {
       CameraPreset.ISOMETRIC -> {
         azimuthDeg = 38f
-        elevationDeg = 34f
-        distanceFt = (maxSpan * 1.75f).coerceAtLeast(10f)
+        elevationDeg = 31f
+        distanceFt = (maxSpan * 1.95f).coerceAtLeast(11.5f)
         targetX = 0f
-        targetY = wh * 0.35f
+        targetY = wh * 0.34f
         targetZ = 0f
       }
       CameraPreset.TOP_DOWN -> {
         azimuthDeg = 0f
         elevationDeg = 86f
-        distanceFt = (maxSpan * 1.6f).coerceAtLeast(10f)
+        distanceFt = (maxSpan * 1.68f).coerceAtLeast(10.5f)
         targetX = 0f
         targetY = 0f
         targetZ = 0f
@@ -105,9 +121,9 @@ class RoomGLRenderer(
             WallSide.LEFT -> 270f
           }
         elevationDeg = 22f
-        distanceFt = (maxSpan * 1.55f).coerceAtLeast(9f)
+        distanceFt = (maxSpan * 1.65f).coerceAtLeast(10f)
         targetX = 0f
-        targetY = wh * 0.35f
+        targetY = wh * 0.34f
         targetZ = 0f
       }
     }
@@ -121,20 +137,23 @@ class RoomGLRenderer(
     programId = createProgram(VERTEX_SHADER, FRAGMENT_SHADER)
     aPositionLoc = GLES20.glGetAttribLocation(programId, "aPosition")
     aNormalLoc = GLES20.glGetAttribLocation(programId, "aNormal")
+    aUvLoc = GLES20.glGetAttribLocation(programId, "aUv")
     uMvpLoc = GLES20.glGetUniformLocation(programId, "uMvpMatrix")
+    uModelLoc = GLES20.glGetUniformLocation(programId, "uModelMatrix")
     uColorLoc = GLES20.glGetUniformLocation(programId, "uColor")
     uUseLightLoc = GLES20.glGetUniformLocation(programId, "uUseLight")
     uLightDirLoc = GLES20.glGetUniformLocation(programId, "uLightDir")
+    uTexLoc = GLES20.glGetUniformLocation(programId, "uTexture")
+    uUvScaleLoc = GLES20.glGetUniformLocation(programId, "uUvScale")
 
     cubeVertexBuffer = createFloatBuffer(UNIT_CUBE_VERTICES)
     cubeIndexBuffer = createShortBuffer(UNIT_CUBE_INDICES)
     edgeVertexBuffer = createFloatBuffer(UNIT_CUBE_EDGES)
+    val cylData = buildUnitCylinderVertices(segments = 24)
+    cylVertexBuffer = createFloatBuffer(cylData)
+    cylVertexCount = cylData.size / 8
+    textures.init()
   }
-
-  private val matrixLock = Any()
-  private val invVpMatrixSnapshot = FloatArray(16)
-  private var snapshotWidth = 1
-  private var snapshotHeight = 1
 
   override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
     viewportWidth = max(1, width)
@@ -145,19 +164,22 @@ class RoomGLRenderer(
     }
     GLES20.glViewport(0, 0, viewportWidth, viewportHeight)
     val aspect = viewportWidth.toFloat() / viewportHeight.toFloat()
-    Matrix.perspectiveM(projMatrix, 0, 48f, aspect, 0.2f, 250f)
+    Matrix.perspectiveM(projMatrix, 0, 42f, aspect, 0.2f, 260f)
   }
 
   override fun onDrawFrame(gl: GL10?) {
     val dark = isDarkThemeProvider()
+    // Warm architectural studio backdrop matching the diorama render
     if (dark) {
-      GLES20.glClearColor(0.098f, 0.098f, 0.106f, 1f) // #19191B
+      GLES20.glClearColor(0.102f, 0.114f, 0.129f, 1f) // #1A1D21
     } else {
-      GLES20.glClearColor(0.984f, 0.984f, 0.984f, 1f) // #FBFBFB
+      GLES20.glClearColor(0.878f, 0.886f, 0.898f, 1f) // #E0E2E5
     }
     GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
 
     GLES20.glUseProgram(programId)
+    GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+    GLES20.glUniform1i(uTexLoc, 0)
 
     val azRad = Math.toRadians(azimuthDeg.toDouble())
     val elRad = Math.toRadians(elevationDeg.toDouble())
@@ -175,155 +197,278 @@ class RoomGLRenderer(
       snapshotHeight = viewportHeight
     }
 
-    GLES20.glUniform3f(uLightDirLoc, 0.45f, 0.82f, 0.35f)
+    // Soft overhead-left warm architectural studio key light
+    GLES20.glUniform3f(uLightDirLoc, -0.45f, 0.82f, 0.36f)
 
     val current = state
     val room = current.room
     val rw = room.widthIn / 12f
     val rl = room.lengthIn / 12f
+    val wh = room.wallHeightIn / 12f
+    val noEdge = floatArrayOf(0f, 0f, 0f, 0f)
 
-    // 1. Floor slab
-    val floorColor =
-      if (dark) floatArrayOf(0.085f, 0.085f, 0.092f, 1f) else floatArrayOf(0.995f, 0.995f, 0.995f, 1f)
-    drawBox(
-      cx = 0f,
-      cy = -0.04f,
-      cz = 0f,
-      sx = rw,
-      sy = 0.08f,
-      sz = rl,
-      fillColor = floorColor,
-      edgeColor = if (dark) floatArrayOf(0.24f, 0.24f, 0.26f, 1f) else floatArrayOf(0.84f, 0.84f, 0.86f, 1f),
-      lit = true,
-      drawEdges = true,
-    )
+    // 0. Soft floating studio drop shadow under the concrete diorama slab
+    GLES20.glDepthMask(false)
+    val slabW = rw + wallThickness * 2f
+    val slabL = rl + wallThickness * 2f
+    val dropAlpha = if (dark) 0.28f else 0.10f
+    drawBox(0.18f, -0.40f, 0.22f, slabW * 1.12f, 0.02f, slabL * 1.12f, floatArrayOf(0f, 0f, 0f, dropAlpha * 0.45f), noEdge, textures.whiteTexId, false, false, 1f)
+    drawBox(0.10f, -0.39f, 0.14f, slabW * 1.05f, 0.02f, slabL * 1.05f, floatArrayOf(0f, 0f, 0f, dropAlpha * 0.85f), noEdge, textures.whiteTexId, false, false, 1f)
+    GLES20.glDepthMask(true)
 
-    // 2. Floor grid lines (12-inch architectural model grid)
+    // 1. Concrete foundation slab base
+    val slabSideColor = if (dark) floatArrayOf(0.24f, 0.26f, 0.28f, 1f) else floatArrayOf(0.68f, 0.69f, 0.70f, 1f)
+    val slabEdge = if (dark) floatArrayOf(0.15f, 0.16f, 0.18f, 0.9f) else floatArrayOf(0.45f, 0.46f, 0.48f, 0.75f)
+    drawBox(0f, -0.20f, 0f, slabW, 0.36f, slabL, slabSideColor, slabEdge, textures.concreteDarkTexId, true, true, 1.5f)
+
+    // 1b. Polished concrete interior floor surface
+    val floorTex = if (dark) textures.concreteDarkTexId else textures.concreteLightTexId
+    drawBox(0f, -0.01f, 0f, rw, 0.04f, rl, floatArrayOf(1f, 1f, 1f, 1f), noEdge, floorTex, true, false, 1.6f)
+
+    // 2. Subtle architectural floor grid lines (kept faint so concrete sheen breathes)
     drawFloorGrid(room, dark)
 
-    // 2b. Subtle floor-plane scale-model shadows beneath objects
+    // 2b. Soft contact shadows + wall-floor ambient occlusion strips
     GLES20.glDepthMask(false)
-    val shadowAlpha = if (dark) 0.26f else 0.09f
-    val shadowColor = floatArrayOf(0f, 0f, 0f, shadowAlpha)
-    val noEdge = floatArrayOf(0f, 0f, 0f, 0f)
+    val wallDefs = buildWallSegments(room, current.shutter, camX, camZ)
+    val aoColor = floatArrayOf(0f, 0f, 0f, if (dark) 0.22f else 0.10f)
+    for (seg in wallDefs.filter { !it.isCutaway }) {
+      if (seg.sx > seg.sz) {
+        drawBox(seg.cx, 0.016f, seg.cz, seg.sx, 0.01f, seg.sz + 0.55f, aoColor, noEdge, textures.whiteTexId, false, false, 1f)
+      } else {
+        drawBox(seg.cx, 0.016f, seg.cz, seg.sx + 0.55f, 0.01f, seg.sz, aoColor, noEdge, textures.whiteTexId, false, false, 1f)
+      }
+    }
+
+    val shadowBase = if (dark) 0.22f else 0.09f
     for (obj in current.objects) {
       val ox = obj.xIn / 12f - rw / 2f + (obj.effectiveWidthIn / 12f) / 2f
       val oz = obj.yIn / 12f - rl / 2f + (obj.effectiveDepthIn / 12f) / 2f
       val sx = obj.effectiveWidthIn / 12f
       val sz = obj.effectiveDepthIn / 12f
-      val elevOffset = (obj.elevationIn / 12f) * 0.06f + 0.08f
-      drawBox(
-        cx = ox + elevOffset,
-        cy = 0.005f,
-        cz = oz + elevOffset,
-        sx = sx * 1.02f,
-        sy = 0.008f,
-        sz = sz * 1.02f,
-        fillColor = shadowColor,
-        edgeColor = noEdge,
-        lit = false,
-        drawEdges = false,
-      )
+      val elevShift = (obj.elevationIn / 12f) * 0.08f + 0.10f
+      // Outer soft penumbra + inner contact shadow
+      drawBox(ox + elevShift, 0.018f, oz + elevShift, sx * 1.12f, 0.008f, sz * 1.12f, floatArrayOf(0f, 0f, 0f, shadowBase * 0.55f), noEdge, textures.whiteTexId, false, false, 1f)
+      drawBox(ox + elevShift * 0.4f, 0.020f, oz + elevShift * 0.4f, sx * 1.03f, 0.008f, sz * 1.03f, floatArrayOf(0f, 0f, 0f, shadowBase), noEdge, textures.whiteTexId, false, false, 1f)
     }
     GLES20.glDepthMask(true)
 
-    // 3. Placed Objects (opaque architectural model pass with crisp EdgesGeometry-style outlines)
-    for (obj in current.objects) {
+    // 3. Solid warm matte plaster walls (back walls + shutter wall full-height, non-shutter camera wall cut cleanly)
+    val plasterTex = if (dark) textures.plasterDarkTexId else textures.plasterLightTexId
+    val wallTint = if (dark) floatArrayOf(0.92f, 0.94f, 0.96f, 1f) else floatArrayOf(0.99f, 0.98f, 0.96f, 1f)
+    val wallEdge = if (dark) floatArrayOf(0.32f, 0.34f, 0.38f, 0.9f) else floatArrayOf(0.68f, 0.65f, 0.60f, 0.72f)
+    val capTint = if (dark) floatArrayOf(0.36f, 0.38f, 0.42f, 1f) else floatArrayOf(0.96f, 0.95f, 0.92f, 1f)
+
+    for (seg in wallDefs) {
+      if (!seg.isCutaway) {
+        drawBox(seg.cx, seg.cy, seg.cz, seg.sx, seg.sy, seg.sz, wallTint, wallEdge, plasterTex, true, true, 1.4f)
+        // Bright crisp top wall coping rim
+        if (seg.sy >= wh * 0.95f) {
+          drawBox(seg.cx, seg.cy + seg.sy / 2f + 0.015f, seg.cz, seg.sx, 0.03f, seg.sz, capTint, wallEdge, textures.whiteTexId, true, false, 1f)
+        }
+      } else {
+        // Low architectural cutaway curb along the open side for crisp diorama framing
+        val curbH = 0.22f
+        drawBox(seg.cx, curbH / 2f, seg.cz, seg.sx, curbH, seg.sz, slabSideColor, wallEdge, plasterTex, true, true, 1f)
+      }
+    }
+
+    // 4. Corrugated metallic roll-up shutter / realistic door + warm oak threshold strip
+    Room3DModels.drawShutterAndThreshold(
+      shutter = current.shutter,
+      room = room,
+      wallThickness = wallThickness,
+      textures = textures,
+      drawBox = ::drawBox,
+      drawCylinder = ::drawCylinder,
+    )
+
+    // 5. Placed Objects: opaque furniture first, translucent glass counters/showcases last
+    val glassObjects = current.objects.filter { isGlassObject(it.name) }
+    val opaqueObjects = current.objects.filter { !isGlassObject(it.name) }
+
+    for (obj in opaqueObjects) {
       val isSelected =
         if (current.isSpaceViewActive) obj.id in current.spaceSelectedIds
         else obj.id == current.selectedObjectId
       val hasOverlap = clearancesMap[obj.id]?.hasOverlap == true
-      val base = parseColorArray(obj.color)
-      val ox = obj.xIn / 12f - rw / 2f + (obj.effectiveWidthIn / 12f) / 2f
-      val oz = obj.yIn / 12f - rl / 2f + (obj.effectiveDepthIn / 12f) / 2f
-      val sx = obj.effectiveWidthIn / 12f
-      val sy = obj.heightIn / 12f
-      val sz = obj.effectiveDepthIn / 12f
-      val cy = obj.elevationIn / 12f + sy / 2f
-
-      val edge =
-        when {
-          hasOverlap -> floatArrayOf(0.878f, 0.310f, 0.200f, 1f)
-          isSelected -> floatArrayOf(0.878f, 0.310f, 0.200f, 1f) // #E04F33 Vermilion
-          else -> floatArrayOf(base[0] * 0.42f, base[1] * 0.42f, base[2] * 0.42f, 1f)
-        }
-      val fill =
-        if (isSelected) {
-          floatArrayOf(
-            min(1f, base[0] * 1.14f),
-            min(1f, base[1] * 1.14f),
-            min(1f, base[2] * 1.14f),
-            0.96f,
-          )
-        } else {
-          floatArrayOf(base[0], base[1], base[2], 0.94f)
-        }
-
-      drawBox(cx = ox, cy = cy, cz = oz, sx = sx, sy = sy, sz = sz, fillColor = fill, edgeColor = edge, lit = true, drawEdges = true)
+      Room3DModels.drawFurnitureObject(obj, room, parseColorArray(obj.color), isSelected, hasOverlap, textures, ::drawBox)
     }
 
-    // 3b. Space View / Overall Space / Double-Tap Revealed Spaces / Clearance Mode 3D laser gap lines
+    // Translucent glass pass
+    GLES20.glDepthMask(false)
+    for (obj in glassObjects) {
+      val isSelected =
+        if (current.isSpaceViewActive) obj.id in current.spaceSelectedIds
+        else obj.id == current.selectedObjectId
+      val hasOverlap = clearancesMap[obj.id]?.hasOverlap == true
+      Room3DModels.drawFurnitureObject(obj, room, parseColorArray(obj.color), isSelected, hasOverlap, textures, ::drawBox)
+    }
+    GLES20.glDepthMask(true)
+
+    // 6. Emit razor-sharp projected 2D overlay snapshot (outer room dimensions + dashed gap arrows)
+    emitOverlaySnapshot(current, room, wh, camX, camZ, dark)
+  }
+
+  private fun isGlassObject(name: String): Boolean {
+    val l = name.lowercase()
+    return l.contains("glass") || l.contains("showcase") || (l.contains("counter") && !l.contains("cashier"))
+  }
+
+  private fun emitOverlaySnapshot(
+    current: EasyDesignState,
+    room: RoomConfig,
+    wh: Float,
+    camX: Float,
+    camZ: Float,
+    dark: Boolean,
+  ) {
+    val callback = onOverlayUpdated ?: return
+    val rw = room.widthIn / 12f
+    val rl = room.lengthIn / 12f
+    val unit: MeasurementUnit = current.measurementUnit
+
+    val dimLines = mutableListOf<ProjectedLine>()
+    val outerDimColor = if (dark) Color.rgb(203, 213, 225) else Color.rgb(55, 62, 72)
+    val heightDimColor = Color.rgb(22, 138, 92)
+
+    // Outer room width arrow along the back top wall edge
+    val offsetBackZ = if (camZ >= 0f) -rl / 2f - 0.85f else rl / 2f + 0.85f
+    projectSegment3D(
+      -rw / 2f, wh + 0.15f, offsetBackZ,
+      rw / 2f, wh + 0.15f, offsetBackZ,
+      label = UnitFormat.formatDimension(room.widthIn, unit),
+      colorArgb = outerDimColor,
+      dashed = false,
+      bothArrows = true,
+      showLabelBackdrop = false,
+    )?.let(dimLines::add)
+
+    // Vertical wall height arrow along the back-right corner (green double arrow like screenshot)
+    val cornerX = if (camX >= 0f) rw / 2f + 0.82f else -rw / 2f - 0.82f
+    val cornerZ = if (camZ >= 0f) -rl / 2f - 0.2f else rl / 2f + 0.2f
+    projectSegment3D(
+      cornerX, 0f, cornerZ,
+      cornerX, wh, cornerZ,
+      label = UnitFormat.formatDimension(room.wallHeightIn, unit),
+      colorArgb = heightDimColor,
+      dashed = false,
+      bothArrows = true,
+      showLabelBackdrop = false,
+    )?.let(dimLines::add)
+
+    // Active clearance / pairwise dashed arrows
+    val gapLines = mutableListOf<ProjectedLine>()
+    fun addClearances(list: Collection<ObjectClearances>) {
+      for (c in list) {
+        for (gap: ClearanceGap in c.all) {
+          if (gap.distanceIn <= 0) continue
+          val x1 = gap.startX / 12f - rw / 2f
+          val z1 = gap.startY / 12f - rl / 2f
+          val x2 = gap.endX / 12f - rw / 2f
+          val z2 = gap.endY / 12f - rl / 2f
+          val col = gapColorArgb(gap.distanceIn.toFloat())
+          val y = 1.6f.coerceAtMost(wh * 0.4f)
+          projectSegment3D(
+            x1, y, z1,
+            x2, y, z2,
+            label = UnitFormat.formatDimension(gap.distanceIn, unit),
+            colorArgb = col,
+            dashed = true,
+            bothArrows = true,
+            showLabelBackdrop = true,
+          )?.let(gapLines::add)
+        }
+      }
+    }
+
+    fun addPairwise(gaps: List<PairwiseGap>) {
+      for (gap in gaps) {
+        if (gap.isOverlapping) continue
+        val x1 = gap.startX / 12f - rw / 2f
+        val z1 = gap.startY / 12f - rl / 2f
+        val x2 = gap.endX / 12f - rw / 2f
+        val z2 = gap.endY / 12f - rl / 2f
+        val col = gapColorArgb(gap.gapIn)
+        val y = 1.8f.coerceAtMost(wh * 0.45f)
+        projectSegment3D(
+          x1, y, z1,
+          x2, y, z2,
+          label = UnitFormat.formatClearanceCompact(gap.gapIn, unit),
+          colorArgb = col,
+          dashed = true,
+          bothArrows = true,
+          showLabelBackdrop = true,
+        )?.let(gapLines::add)
+      }
+    }
+
     if (current.isSpaceViewActive) {
       if (current.spaceSelectedIds.size == 1) {
-        clearancesMap[current.spaceSelectedIds.first()]?.let { single ->
-          drawClearances3D(listOf(single), room)
-        }
+        clearancesMap[current.spaceSelectedIds.first()]?.let { addClearances(listOf(it)) }
       } else if (pairwiseGaps.isNotEmpty()) {
-        drawPairwiseGaps3D(pairwiseGaps, room)
+        addPairwise(pairwiseGaps)
       }
     } else if (current.isOverallSpaceActive && clearancesMap.isNotEmpty()) {
-      drawClearances3D(clearancesMap.values, room)
+      addClearances(clearancesMap.values)
     } else {
       if (objectToOthersGaps.isNotEmpty() && current.clearanceMode != ClearanceMode.TO_WALLS) {
-        drawPairwiseGaps3D(objectToOthersGaps, room)
+        addPairwise(objectToOthersGaps)
       }
       when (current.clearanceMode) {
         ClearanceMode.OFF -> Unit
         ClearanceMode.SELECTED -> {
           val selId = current.selectedObjectId
           if (selId != null && selId !in current.revealedSpaceObjectIds) {
-            clearancesMap[selId]?.let { drawClearances3D(listOf(it), room) }
+            clearancesMap[selId]?.let { addClearances(listOf(it)) }
           }
         }
         ClearanceMode.TO_WALLS -> {
           val selId = current.selectedObjectId
           if (selId != null) {
-            wallEndingsMap[selId]?.let { drawClearances3D(listOf(it), room) }
+            wallEndingsMap[selId]?.let { addClearances(listOf(it)) }
           }
         }
         ClearanceMode.ALL_GAPS -> {
-          if (clearancesMap.isNotEmpty()) drawClearances3D(clearancesMap.values, room)
+          if (clearancesMap.isNotEmpty()) addClearances(clearancesMap.values)
         }
       }
     }
 
-    // 4. Shutter / Door opening visual
-    drawShutter3D(current.shutter, room)
+    callback(Room3DOverlaySnapshot(viewportWidth, viewportHeight, dimLines, gapLines))
+  }
 
-    // 5. Room walls — opaque back walls first, then semi-transparent front/cutaway walls
-    val wallDefs = buildWallSegments(room, current.shutter, camX, camZ)
-    val opaqueWalls = wallDefs.filter { !it.isFrontCutaway }
-    val cutawayWalls = wallDefs.filter { it.isFrontCutaway }
-
-    val solidWallColor =
-      if (dark) floatArrayOf(0.184f, 0.184f, 0.184f, 0.96f) else floatArrayOf(0.935f, 0.935f, 0.945f, 0.96f)
-    val solidWallEdge =
-      if (dark) floatArrayOf(0.32f, 0.32f, 0.34f, 1f) else floatArrayOf(0.75f, 0.75f, 0.78f, 1f)
-
-    for (seg in opaqueWalls) {
-      drawBox(seg.cx, seg.cy, seg.cz, seg.sx, seg.sy, seg.sz, solidWallColor, solidWallEdge, lit = true, drawEdges = true)
+  private fun gapColorArgb(distIn: Float): Int =
+    when {
+      distIn >= 30f -> Color.rgb(16, 138, 86) // Architectural green
+      distIn >= 24f -> Color.rgb(217, 119, 6) // Amber
+      else -> Color.rgb(185, 42, 34) // Deep architectural red
     }
 
-    // Semi-transparent cutaway pass (don't write to depth buffer so interior stays crystal clear)
-    GLES20.glDepthMask(false)
-    val cutawayColor =
-      if (dark) floatArrayOf(0.24f, 0.24f, 0.26f, 0.14f) else floatArrayOf(0.75f, 0.75f, 0.78f, 0.16f)
-    val cutawayEdge =
-      if (dark) floatArrayOf(0.45f, 0.45f, 0.48f, 0.32f) else floatArrayOf(0.55f, 0.55f, 0.58f, 0.32f)
-    for (seg in cutawayWalls) {
-      drawBox(seg.cx, seg.cy, seg.cz, seg.sx, seg.sy, seg.sz, cutawayColor, cutawayEdge, lit = false, drawEdges = true)
-    }
-    GLES20.glDepthMask(true)
+  private fun projectSegment3D(
+    x1: Float, y1: Float, z1: Float,
+    x2: Float, y2: Float, z2: Float,
+    label: String,
+    colorArgb: Int,
+    dashed: Boolean,
+    bothArrows: Boolean,
+    showLabelBackdrop: Boolean,
+  ): ProjectedLine? {
+    val p1 = projectPoint(x1, y1, z1) ?: return null
+    val p2 = projectPoint(x2, y2, z2) ?: return null
+    return ProjectedLine(p1.first, p1.second, p2.first, p2.second, label, colorArgb, dashed, bothArrows, showLabelBackdrop)
+  }
+
+  private fun projectPoint(x: Float, y: Float, z: Float): Pair<Float, Float>? {
+    val clip = FloatArray(4)
+    val world = floatArrayOf(x, y, z, 1f)
+    Matrix.multiplyMV(clip, 0, vpMatrix, 0, world, 0)
+    if (clip[3] <= 0.1f) return null
+    val ndcX = clip[0] / clip[3]
+    val ndcY = clip[1] / clip[3]
+    val sx = (ndcX + 1f) * 0.5f * viewportWidth
+    val sy = (1f - ndcY) * 0.5f * viewportHeight
+    return sx to sy
   }
 
   private fun screenRay(touchX: Float, touchY: Float): FloatArray? {
@@ -340,39 +485,28 @@ class RoomGLRenderer(
     val ndcX = (2f * touchX) / vw - 1f
     val ndcY = 1f - (2f * touchY) / vh
 
-    val nearPoint = floatArrayOf(ndcX, ndcY, -1f, 1f)
-    val farPoint = floatArrayOf(ndcX, ndcY, 1f, 1f)
     val nearWorld = FloatArray(4)
     val farWorld = FloatArray(4)
-
-    Matrix.multiplyMV(nearWorld, 0, inv, 0, nearPoint, 0)
-    Matrix.multiplyMV(farWorld, 0, inv, 0, farPoint, 0)
+    Matrix.multiplyMV(nearWorld, 0, inv, 0, floatArrayOf(ndcX, ndcY, -1f, 1f), 0)
+    Matrix.multiplyMV(farWorld, 0, inv, 0, floatArrayOf(ndcX, ndcY, 1f, 1f), 0)
     if (nearWorld[3] == 0f || farWorld[3] == 0f) return null
 
     val ox = nearWorld[0] / nearWorld[3]
     val oy = nearWorld[1] / nearWorld[3]
     val oz = nearWorld[2] / nearWorld[3]
-
-    val fx = farWorld[0] / farWorld[3]
-    val fy = farWorld[1] / farWorld[3]
-    val fz = farWorld[2] / farWorld[3]
-
-    return floatArrayOf(ox, oy, oz, fx - ox, fy - oy, fz - oz)
+    return floatArrayOf(
+      ox, oy, oz,
+      farWorld[0] / farWorld[3] - ox,
+      farWorld[1] / farWorld[3] - oy,
+      farWorld[2] / farWorld[3] - oz,
+    )
   }
 
   fun pickObjectAtScreen(touchX: Float, touchY: Float): String? {
     val ray = screenRay(touchX, touchY) ?: return null
-    val ox = ray[0]
-    val oy = ray[1]
-    val oz = ray[2]
-    val dx = ray[3]
-    val dy = ray[4]
-    val dz = ray[5]
-
     val current = state
     val rw = current.room.widthIn / 12f
     val rl = current.room.lengthIn / 12f
-
     var closestId: String? = null
     var closestT = Float.MAX_VALUE
 
@@ -383,8 +517,7 @@ class RoomGLRenderer(
       val maxY = minY + obj.heightIn / 12f
       val minZ = obj.yIn / 12f - rl / 2f
       val maxZ = minZ + obj.effectiveDepthIn / 12f
-
-      val hitT = intersectRayAabb(ox, oy, oz, dx, dy, dz, minX, minY, minZ, maxX, maxY, maxZ)
+      val hitT = intersectRayAabb(ray[0], ray[1], ray[2], ray[3], ray[4], ray[5], minX, minY, minZ, maxX, maxY, maxZ)
       if (hitT != null && hitT < closestT) {
         closestT = hitT
         closestId = obj.id
@@ -393,62 +526,24 @@ class RoomGLRenderer(
     return closestId
   }
 
-  fun screenToPlaneRoomInches(touchX: Float, touchY: Float, planeYFt: Float): Pair<Float, Float>? {
-    val ray = screenRay(touchX, touchY) ?: return null
-    val ox = ray[0]
-    val oy = ray[1]
-    val oz = ray[2]
-    val dx = ray[3]
-    val dy = ray[4]
-    val dz = ray[5]
-    if (kotlin.math.abs(dy) < 1e-4f) return null
-    val t = (planeYFt - oy) / dy
-    if (t <= 0f) return null
-
-    val hitXFt = ox + t * dx
-    val hitZFt = oz + t * dz
-    val current = state
-    val rw = current.room.widthIn / 12f
-    val rl = current.room.lengthIn / 12f
-    return ((hitXFt + rw / 2f) * 12f) to ((hitZFt + rl / 2f) * 12f)
-  }
-
   private fun intersectRayAabb(
-    ox: Float,
-    oy: Float,
-    oz: Float,
-    dx: Float,
-    dy: Float,
-    dz: Float,
-    minX: Float,
-    minY: Float,
-    minZ: Float,
-    maxX: Float,
-    maxY: Float,
-    maxZ: Float,
+    ox: Float, oy: Float, oz: Float,
+    dx: Float, dy: Float, dz: Float,
+    minX: Float, minY: Float, minZ: Float,
+    maxX: Float, maxY: Float, maxZ: Float,
   ): Float? {
     var tMin = 0f
     var tMax = 1000f
-
-    val axes =
-      arrayOf(
-        Triple(ox, dx, minX to maxX),
-        Triple(oy, dy, minY to maxY),
-        Triple(oz, dz, minZ to maxZ),
-      )
+    val axes = arrayOf(Triple(ox, dx, minX to maxX), Triple(oy, dy, minY to maxY), Triple(oz, dz, minZ to maxZ))
     for ((o, d, bounds) in axes) {
       if (kotlin.math.abs(d) < 1e-6f) {
         if (o < bounds.first || o > bounds.second) return null
       } else {
         var t1 = (bounds.first - o) / d
         var t2 = (bounds.second - o) / d
-        if (t1 > t2) {
-          val tmp = t1
-          t1 = t2
-          t2 = tmp
-        }
+        if (t1 > t2) { val tmp = t1; t1 = t2; t2 = tmp }
         tMin = max(tMin, t1)
-        tMax = min(tMax, t2)
+        tMax = kotlin.math.min(tMax, t2)
         if (tMin > tMax) return null
       }
     }
@@ -462,7 +557,7 @@ class RoomGLRenderer(
     val sx: Float,
     val sy: Float,
     val sz: Float,
-    val isFrontCutaway: Boolean,
+    val isCutaway: Boolean,
   )
 
   private fun buildWallSegments(
@@ -474,21 +569,24 @@ class RoomGLRenderer(
     val rw = room.widthIn / 12f
     val rl = room.lengthIn / 12f
     val wh = room.wallHeightIn / 12f
-    val t = 0.25f // 3 inch wall thickness
+    val t = wallThickness
     val list = mutableListOf<WallSegment>()
 
-    // Helper for a wall along X or Z, possibly with shutter cutout
+    // Determine the single non-shutter camera-facing wall to cut away cleanly
+    val isEyeLevel = elevationDeg < 14f && distanceFt < 5f
+
     fun addWall(side: WallSide) {
-      // Determine if camera is outside looking inward through this wall
-      val isCutaway =
+      val hasShutter = shutter.wall == side
+      val cameraOutsideSide =
         when (side) {
           WallSide.FRONT -> camZ > rl / 2f
           WallSide.BACK -> camZ < -rl / 2f
           WallSide.LEFT -> camX < -rw / 2f
           WallSide.RIGHT -> camX > rw / 2f
         }
+      // Keep the shutter/door wall full-height so the signature rolling shutter & entrance show in the cutaway!
+      val isCutaway = !isEyeLevel && !hasShutter && cameraOutsideSide
 
-      val hasShutter = shutter.wall == side
       val wallLenIn =
         when (side) {
           WallSide.FRONT, WallSide.BACK -> room.widthIn
@@ -545,96 +643,11 @@ class RoomGLRenderer(
     return list
   }
 
-  private fun drawShutter3D(shutter: ShutterConfig, room: RoomConfig) {
-    val rw = room.widthIn / 12f
-    val rl = room.lengthIn / 12f
-    val off = shutter.offsetIn / 12f
-    val sw = shutter.widthIn / 12f
-    val sh = shutter.heightIn / 12f
-
-    val frameColor = floatArrayOf(0.85f, 0.47f, 0.02f, 0.85f)
-    val frameEdge = floatArrayOf(0.55f, 0.25f, 0.0f, 1f)
-    val isGlass =
-      shutter.swingType == DoorSwingType.GLASS_SWING ||
-        shutter.swingType == DoorSwingType.DOUBLE_SLIDER
-    val panelColor =
-      if (isGlass) floatArrayOf(0.05f, 0.56f, 0.82f, 0.28f)
-      else floatArrayOf(0.96f, 0.62f, 0.04f, 0.28f)
-    val panelEdge =
-      if (isGlass) floatArrayOf(0.01f, 0.42f, 0.68f, 0.85f)
-      else frameColor
-
-    when (shutter.wall) {
-      WallSide.FRONT, WallSide.BACK -> {
-        val z = if (shutter.wall == WallSide.FRONT) rl / 2f + 0.12f else -rl / 2f - 0.12f
-        val cx = -rw / 2f + off + sw / 2f
-        // Threshold sill
-        drawBox(cx, 0.03f, z, sw, 0.06f, 0.26f, frameColor, frameEdge, lit = false, drawEdges = true)
-        // Top lintel bar
-        drawBox(cx, sh - 0.08f, z, sw, 0.16f, 0.26f, frameColor, frameEdge, lit = false, drawEdges = true)
-        when (shutter.swingType) {
-          DoorSwingType.ARCHWAY -> Unit // Open archway has no leaf
-          DoorSwingType.ROLL_UP -> {
-            val panelH = sh * 0.22f
-            drawBox(cx, sh - panelH / 2f, z, sw * 0.96f, panelH, 0.14f, panelColor, panelEdge, lit = false, drawEdges = true)
-          }
-          DoorSwingType.DOUBLE_SWING, DoorSwingType.DOUBLE_SLIDER -> {
-            val halfW = sw * 0.47f
-            val offsetZ = if (shutter.swingType == DoorSwingType.DOUBLE_SLIDER) 0.05f else 0f
-            drawBox(cx - sw * 0.245f, sh * 0.47f, z - offsetZ, halfW, sh * 0.94f, 0.07f, panelColor, panelEdge, lit = false, drawEdges = true)
-            drawBox(cx + sw * 0.245f, sh * 0.47f, z + offsetZ, halfW, sh * 0.94f, 0.07f, panelColor, panelEdge, lit = false, drawEdges = true)
-          }
-          DoorSwingType.BI_FOLD -> {
-            val foldW = sw * 0.22f
-            drawBox(cx - sw * 0.36f, sh * 0.47f, z, foldW, sh * 0.94f, 0.08f, panelColor, panelEdge, lit = false, drawEdges = true)
-            drawBox(cx - sw * 0.12f, sh * 0.47f, z + 0.06f, foldW, sh * 0.94f, 0.08f, panelColor, panelEdge, lit = false, drawEdges = true)
-            drawBox(cx + sw * 0.12f, sh * 0.47f, z, foldW, sh * 0.94f, 0.08f, panelColor, panelEdge, lit = false, drawEdges = true)
-            drawBox(cx + sw * 0.36f, sh * 0.47f, z + 0.06f, foldW, sh * 0.94f, 0.08f, panelColor, panelEdge, lit = false, drawEdges = true)
-          }
-          else -> {
-            drawBox(cx, sh * 0.47f, z, sw * 0.96f, sh * 0.94f, 0.08f, panelColor, panelEdge, lit = false, drawEdges = true)
-          }
-        }
-      }
-      WallSide.LEFT, WallSide.RIGHT -> {
-        val x = if (shutter.wall == WallSide.LEFT) -rw / 2f - 0.12f else rw / 2f + 0.12f
-        val cz = -rl / 2f + off + sw / 2f
-        drawBox(x, 0.03f, cz, 0.26f, 0.06f, sw, frameColor, frameEdge, lit = false, drawEdges = true)
-        drawBox(x, sh - 0.08f, cz, 0.26f, 0.16f, sw, frameColor, frameEdge, lit = false, drawEdges = true)
-        when (shutter.swingType) {
-          DoorSwingType.ARCHWAY -> Unit
-          DoorSwingType.ROLL_UP -> {
-            val panelH = sh * 0.22f
-            drawBox(x, sh - panelH / 2f, cz, 0.14f, panelH, sw * 0.96f, panelColor, panelEdge, lit = false, drawEdges = true)
-          }
-          DoorSwingType.DOUBLE_SWING, DoorSwingType.DOUBLE_SLIDER -> {
-            val halfW = sw * 0.47f
-            val offsetX = if (shutter.swingType == DoorSwingType.DOUBLE_SLIDER) 0.05f else 0f
-            drawBox(x - offsetX, sh * 0.47f, cz - sw * 0.245f, 0.07f, sh * 0.94f, halfW, panelColor, panelEdge, lit = false, drawEdges = true)
-            drawBox(x + offsetX, sh * 0.47f, cz + sw * 0.245f, 0.07f, sh * 0.94f, halfW, panelColor, panelEdge, lit = false, drawEdges = true)
-          }
-          DoorSwingType.BI_FOLD -> {
-            val foldW = sw * 0.22f
-            drawBox(x, sh * 0.47f, cz - sw * 0.36f, 0.08f, sh * 0.94f, foldW, panelColor, panelEdge, lit = false, drawEdges = true)
-            drawBox(x + 0.06f, sh * 0.47f, cz - sw * 0.12f, 0.08f, sh * 0.94f, foldW, panelColor, panelEdge, lit = false, drawEdges = true)
-            drawBox(x, sh * 0.47f, cz + sw * 0.12f, 0.08f, sh * 0.94f, foldW, panelColor, panelEdge, lit = false, drawEdges = true)
-            drawBox(x + 0.06f, sh * 0.47f, cz + sw * 0.36f, 0.08f, sh * 0.94f, foldW, panelColor, panelEdge, lit = false, drawEdges = true)
-          }
-          else -> {
-            drawBox(x, sh * 0.47f, cz, 0.08f, sh * 0.94f, sw * 0.96f, panelColor, panelEdge, lit = false, drawEdges = true)
-          }
-        }
-      }
-    }
-  }
-
   private fun drawFloorGrid(room: RoomConfig, dark: Boolean) {
     val rw = room.widthIn / 12f
     val rl = room.lengthIn / 12f
     val verts = mutableListOf<Float>()
-    val y = 0.008f
-
-    // 1-ft lines along width & length
+    val y = 0.012f
     for (ix in 0..room.widthIn step 12) {
       val x = ix / 12f - rw / 2f
       verts.addAll(listOf(x, y, -rl / 2f, x, y, rl / 2f))
@@ -643,7 +656,6 @@ class RoomGLRenderer(
       val z = iz / 12f - rl / 2f
       verts.addAll(listOf(-rw / 2f, y, z, rw / 2f, y, z))
     }
-
     val arr = verts.toFloatArray()
     if (arr.isEmpty()) return
     if (dynamicLineBuffer.capacity() < arr.size) {
@@ -656,128 +668,113 @@ class RoomGLRenderer(
 
     Matrix.setIdentityM(modelMatrix, 0)
     Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
+    GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures.whiteTexId)
     GLES20.glUniformMatrix4fv(uMvpLoc, 1, false, mvpMatrix, 0)
+    GLES20.glUniformMatrix4fv(uModelLoc, 1, false, modelMatrix, 0)
     GLES20.glUniform1i(uUseLightLoc, 0)
+    GLES20.glUniform1f(uUvScaleLoc, 1f)
     if (dark) {
-      GLES20.glUniform4f(uColorLoc, 0.28f, 0.36f, 0.48f, 0.65f)
+      GLES20.glUniform4f(uColorLoc, 0.38f, 0.42f, 0.48f, 0.22f)
     } else {
-      GLES20.glUniform4f(uColorLoc, 0.72f, 0.77f, 0.84f, 0.75f)
+      GLES20.glUniform4f(uColorLoc, 0.48f, 0.52f, 0.56f, 0.16f)
     }
 
     GLES20.glDisableVertexAttribArray(aNormalLoc)
+    GLES20.glDisableVertexAttribArray(aUvLoc)
     GLES20.glEnableVertexAttribArray(aPositionLoc)
     GLES20.glVertexAttribPointer(aPositionLoc, 3, GLES20.GL_FLOAT, false, 12, dynamicLineBuffer)
-    GLES20.glLineWidth(1.5f)
+    GLES20.glLineWidth(1.2f)
     GLES20.glDrawArrays(GLES20.GL_LINES, 0, arr.size / 3)
   }
 
-  private fun drawPairwiseGaps3D(gaps: List<PairwiseGap>, room: RoomConfig) {
-    val rw = room.widthIn / 12f
-    val rl = room.lengthIn / 12f
-    val y = 0.28f
-    Matrix.setIdentityM(modelMatrix, 0)
-    Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
-    GLES20.glUniformMatrix4fv(uMvpLoc, 1, false, mvpMatrix, 0)
-    GLES20.glUniform1i(uUseLightLoc, 0)
-    GLES20.glDisableVertexAttribArray(aNormalLoc)
-    GLES20.glEnableVertexAttribArray(aPositionLoc)
-
-    for (gap in gaps) {
-      if (gap.isOverlapping) continue
-      val x1 = gap.startX / 12f - rw / 2f
-      val z1 = gap.startY / 12f - rl / 2f
-      val x2 = gap.endX / 12f - rw / 2f
-      val z2 = gap.endY / 12f - rl / 2f
-      val arr = floatArrayOf(x1, y, z1, x2, y, z2, x1, 0.02f, z1, x1, y, z1, x2, 0.02f, z2, x2, y, z2)
-      dynamicLineBuffer.clear()
-      dynamicLineBuffer.put(arr)
-      dynamicLineBuffer.position(0)
-      when {
-        gap.gapIn >= 30f -> GLES20.glUniform4f(uColorLoc, 0.063f, 0.639f, 0.498f, 1f)
-        gap.gapIn >= 24f -> GLES20.glUniform4f(uColorLoc, 0.851f, 0.467f, 0.024f, 1f)
-        else -> GLES20.glUniform4f(uColorLoc, 0.878f, 0.310f, 0.200f, 1f)
-      }
-      GLES20.glVertexAttribPointer(aPositionLoc, 3, GLES20.GL_FLOAT, false, 12, dynamicLineBuffer)
-      GLES20.glLineWidth(5f)
-      GLES20.glDrawArrays(GLES20.GL_LINES, 0, 6)
-    }
-  }
-
-  private fun drawClearances3D(clearancesList: Collection<ObjectClearances>, room: RoomConfig) {
-    val rw = room.widthIn / 12f
-    val rl = room.lengthIn / 12f
-    val y = 0.22f
-    Matrix.setIdentityM(modelMatrix, 0)
-    Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
-    GLES20.glUniformMatrix4fv(uMvpLoc, 1, false, mvpMatrix, 0)
-    GLES20.glUniform1i(uUseLightLoc, 0)
-    GLES20.glDisableVertexAttribArray(aNormalLoc)
-    GLES20.glEnableVertexAttribArray(aPositionLoc)
-
-    for (clearances in clearancesList) {
-      for (gap: ClearanceGap in clearances.all) {
-        if (gap.distanceIn <= 0) continue
-        val x1 = gap.startX / 12f - rw / 2f
-        val z1 = gap.startY / 12f - rl / 2f
-        val x2 = gap.endX / 12f - rw / 2f
-        val z2 = gap.endY / 12f - rl / 2f
-        val arr = floatArrayOf(x1, y, z1, x2, y, z2)
-        dynamicLineBuffer.clear()
-        dynamicLineBuffer.put(arr)
-        dynamicLineBuffer.position(0)
-        when {
-          gap.distanceIn >= 30 -> GLES20.glUniform4f(uColorLoc, 0.063f, 0.639f, 0.498f, 0.95f)
-          gap.distanceIn >= 24 -> GLES20.glUniform4f(uColorLoc, 0.851f, 0.467f, 0.024f, 0.95f)
-          else -> GLES20.glUniform4f(uColorLoc, 0.878f, 0.310f, 0.200f, 0.95f)
-        }
-        GLES20.glVertexAttribPointer(aPositionLoc, 3, GLES20.GL_FLOAT, false, 12, dynamicLineBuffer)
-        GLES20.glLineWidth(4f)
-        GLES20.glDrawArrays(GLES20.GL_LINES, 0, 2)
-      }
-    }
-  }
-
   private fun drawBox(
-    cx: Float,
-    cy: Float,
-    cz: Float,
-    sx: Float,
-    sy: Float,
-    sz: Float,
+    cx: Float, cy: Float, cz: Float,
+    sx: Float, sy: Float, sz: Float,
     fillColor: FloatArray,
     edgeColor: FloatArray,
+    texId: Int,
     lit: Boolean,
     drawEdges: Boolean,
+    uvScale: Float,
   ) {
     Matrix.setIdentityM(modelMatrix, 0)
     Matrix.translateM(modelMatrix, 0, cx, cy, cz)
     Matrix.scaleM(modelMatrix, 0, sx, sy, sz)
     Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
 
+    GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId)
     GLES20.glUniformMatrix4fv(uMvpLoc, 1, false, mvpMatrix, 0)
+    GLES20.glUniformMatrix4fv(uModelLoc, 1, false, modelMatrix, 0)
     GLES20.glUniform4fv(uColorLoc, 1, fillColor, 0)
     GLES20.glUniform1i(uUseLightLoc, if (lit) 1 else 0)
+    GLES20.glUniform1f(uUvScaleLoc, uvScale)
 
     cubeVertexBuffer.position(0)
     GLES20.glEnableVertexAttribArray(aPositionLoc)
-    GLES20.glVertexAttribPointer(aPositionLoc, 3, GLES20.GL_FLOAT, false, 24, cubeVertexBuffer)
+    GLES20.glVertexAttribPointer(aPositionLoc, 3, GLES20.GL_FLOAT, false, 32, cubeVertexBuffer)
 
     cubeVertexBuffer.position(3)
     GLES20.glEnableVertexAttribArray(aNormalLoc)
-    GLES20.glVertexAttribPointer(aNormalLoc, 3, GLES20.GL_FLOAT, false, 24, cubeVertexBuffer)
+    GLES20.glVertexAttribPointer(aNormalLoc, 3, GLES20.GL_FLOAT, false, 32, cubeVertexBuffer)
+
+    cubeVertexBuffer.position(6)
+    GLES20.glEnableVertexAttribArray(aUvLoc)
+    GLES20.glVertexAttribPointer(aUvLoc, 2, GLES20.GL_FLOAT, false, 32, cubeVertexBuffer)
 
     cubeIndexBuffer.position(0)
     GLES20.glDrawElements(GLES20.GL_TRIANGLES, UNIT_CUBE_INDICES.size, GLES20.GL_UNSIGNED_SHORT, cubeIndexBuffer)
 
-    if (drawEdges) {
+    if (drawEdges && edgeColor[3] > 0.01f) {
+      GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures.whiteTexId)
       GLES20.glUniform1i(uUseLightLoc, 0)
       GLES20.glUniform4fv(uColorLoc, 1, edgeColor, 0)
       GLES20.glDisableVertexAttribArray(aNormalLoc)
+      GLES20.glDisableVertexAttribArray(aUvLoc)
       edgeVertexBuffer.position(0)
       GLES20.glVertexAttribPointer(aPositionLoc, 3, GLES20.GL_FLOAT, false, 12, edgeVertexBuffer)
-      GLES20.glLineWidth(2.2f)
+      GLES20.glLineWidth(1.8f)
       GLES20.glDrawArrays(GLES20.GL_LINES, 0, 24)
     }
+  }
+
+  private fun drawCylinder(
+    cx: Float, cy: Float, cz: Float,
+    radius: Float,
+    length: Float,
+    alongX: Boolean,
+    fillColor: FloatArray,
+    texId: Int,
+  ) {
+    Matrix.setIdentityM(modelMatrix, 0)
+    Matrix.translateM(modelMatrix, 0, cx, cy, cz)
+    if (alongX) {
+      Matrix.rotateM(modelMatrix, 0, 90f, 0f, 0f, 1f)
+    } else {
+      Matrix.rotateM(modelMatrix, 0, 90f, 1f, 0f, 0f)
+    }
+    Matrix.scaleM(modelMatrix, 0, radius, length, radius)
+    Matrix.multiplyMM(mvpMatrix, 0, vpMatrix, 0, modelMatrix, 0)
+
+    GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId)
+    GLES20.glUniformMatrix4fv(uMvpLoc, 1, false, mvpMatrix, 0)
+    GLES20.glUniformMatrix4fv(uModelLoc, 1, false, modelMatrix, 0)
+    GLES20.glUniform4fv(uColorLoc, 1, fillColor, 0)
+    GLES20.glUniform1i(uUseLightLoc, 1)
+    GLES20.glUniform1f(uUvScaleLoc, 1f)
+
+    cylVertexBuffer.position(0)
+    GLES20.glEnableVertexAttribArray(aPositionLoc)
+    GLES20.glVertexAttribPointer(aPositionLoc, 3, GLES20.GL_FLOAT, false, 32, cylVertexBuffer)
+
+    cylVertexBuffer.position(3)
+    GLES20.glEnableVertexAttribArray(aNormalLoc)
+    GLES20.glVertexAttribPointer(aNormalLoc, 3, GLES20.GL_FLOAT, false, 32, cylVertexBuffer)
+
+    cylVertexBuffer.position(6)
+    GLES20.glEnableVertexAttribArray(aUvLoc)
+    GLES20.glVertexAttribPointer(aUvLoc, 2, GLES20.GL_FLOAT, false, 32, cylVertexBuffer)
+
+    GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, cylVertexCount)
   }
 
   private fun parseColorArray(hex: String): FloatArray {
@@ -795,25 +792,17 @@ class RoomGLRenderer(
     }
   }
 
-  private fun createFloatBuffer(data: FloatArray): FloatBuffer {
-    return ByteBuffer.allocateDirect(data.size * 4)
-      .order(ByteOrder.nativeOrder())
-      .asFloatBuffer()
-      .apply {
-        put(data)
-        position(0)
-      }
-  }
+  private fun createFloatBuffer(data: FloatArray): FloatBuffer =
+    ByteBuffer.allocateDirect(data.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply {
+      put(data)
+      position(0)
+    }
 
-  private fun createShortBuffer(data: ShortArray): ShortBuffer {
-    return ByteBuffer.allocateDirect(data.size * 2)
-      .order(ByteOrder.nativeOrder())
-      .asShortBuffer()
-      .apply {
-        put(data)
-        position(0)
-      }
-  }
+  private fun createShortBuffer(data: ShortArray): ShortBuffer =
+    ByteBuffer.allocateDirect(data.size * 2).order(ByteOrder.nativeOrder()).asShortBuffer().apply {
+      put(data)
+      position(0)
+    }
 
   private fun createProgram(vsSource: String, fsSource: String): Int {
     val vs = compileShader(GLES20.GL_VERTEX_SHADER, vsSource)
@@ -825,30 +814,61 @@ class RoomGLRenderer(
     }
   }
 
-  private fun compileShader(type: Int, src: String): Int {
-    return GLES20.glCreateShader(type).also { shader ->
+  private fun compileShader(type: Int, src: String): Int =
+    GLES20.glCreateShader(type).also { shader ->
       GLES20.glShaderSource(shader, src)
       GLES20.glCompileShader(shader)
     }
+
+  private fun buildUnitCylinderVertices(segments: Int): FloatArray {
+    val verts = mutableListOf<Float>()
+    val halfH = 0.5f
+    fun push(x: Float, y: Float, z: Float, nx: Float, ny: Float, nz: Float, u: Float, v: Float) {
+      verts.add(x); verts.add(y); verts.add(z)
+      verts.add(nx); verts.add(ny); verts.add(nz)
+      verts.add(u); verts.add(v)
+    }
+    for (i in 0 until segments) {
+      val a0 = (2.0 * PI * i / segments).toFloat()
+      val a1 = (2.0 * PI * (i + 1) / segments).toFloat()
+      val x0 = cos(a0); val z0 = sin(a0)
+      val x1 = cos(a1); val z1 = sin(a1)
+      val u0 = i.toFloat() / segments
+      val u1 = (i + 1).toFloat() / segments
+      // Side quad
+      push(x0, -halfH, z0, x0, 0f, z0, u0, 0f)
+      push(x1, -halfH, z1, x1, 0f, z1, u1, 0f)
+      push(x1, halfH, z1, x1, 0f, z1, u1, 1f)
+      push(x0, -halfH, z0, x0, 0f, z0, u0, 0f)
+      push(x1, halfH, z1, x1, 0f, z1, u1, 1f)
+      push(x0, halfH, z0, x0, 0f, z0, u0, 1f)
+      // Top cap
+      push(0f, halfH, 0f, 0f, 1f, 0f, 0.5f, 0.5f)
+      push(x0, halfH, z0, 0f, 1f, 0f, 0.5f + x0 * 0.5f, 0.5f + z0 * 0.5f)
+      push(x1, halfH, z1, 0f, 1f, 0f, 0.5f + x1 * 0.5f, 0.5f + z1 * 0.5f)
+      // Bottom cap
+      push(0f, -halfH, 0f, 0f, -1f, 0f, 0.5f, 0.5f)
+      push(x1, -halfH, z1, 0f, -1f, 0f, 0.5f + x1 * 0.5f, 0.5f + z1 * 0.5f)
+      push(x0, -halfH, z0, 0f, -1f, 0f, 0.5f + x0 * 0.5f, 0.5f + z0 * 0.5f)
+    }
+    return verts.toFloatArray()
   }
 
   companion object {
     private const val VERTEX_SHADER =
       """
       uniform mat4 uMvpMatrix;
-      uniform int uUseLight;
-      uniform vec3 uLightDir;
+      uniform mat4 uModelMatrix;
+      uniform float uUvScale;
       attribute vec4 aPosition;
       attribute vec3 aNormal;
-      varying float vLight;
+      attribute vec2 aUv;
+      varying vec3 vNormal;
+      varying vec2 vUv;
       void main() {
         gl_Position = uMvpMatrix * aPosition;
-        if (uUseLight == 1) {
-          float diff = max(dot(normalize(aNormal), normalize(uLightDir)), 0.0);
-          vLight = 0.62 + 0.38 * diff;
-        } else {
-          vLight = 1.0;
-        }
+        vNormal = normalize(mat3(uModelMatrix) * aNormal);
+        vUv = aUv * uUvScale;
       }
       """
 
@@ -856,45 +876,64 @@ class RoomGLRenderer(
       """
       precision mediump float;
       uniform vec4 uColor;
-      varying float vLight;
+      uniform int uUseLight;
+      uniform vec3 uLightDir;
+      uniform sampler2D uTexture;
+      varying vec3 vNormal;
+      varying vec2 vUv;
       void main() {
-        gl_FragColor = vec4(uColor.rgb * vLight, uColor.a);
+        vec4 texSample = texture2D(uTexture, vUv);
+        vec3 base = uColor.rgb * texSample.rgb;
+        if (uUseLight == 1) {
+          vec3 n = normalize(vNormal);
+          vec3 keyDir = normalize(uLightDir);
+          vec3 fillDir = normalize(vec3(0.65, 0.35, -0.55));
+          float keyDiff = max(dot(n, keyDir), 0.0);
+          float fillDiff = max(dot(n, fillDir), 0.0);
+          // Warm hemisphere ambient + crisp architectural shading
+          float hemi = 0.5 + 0.5 * n.y;
+          vec3 ambient = mix(vec3(0.62, 0.61, 0.60), vec3(0.76, 0.77, 0.79), hemi);
+          vec3 litColor = base * (ambient + vec3(0.32, 0.31, 0.28) * keyDiff + vec3(0.11, 0.13, 0.16) * fillDiff);
+          gl_FragColor = vec4(clamp(litColor, 0.0, 1.0), uColor.a * texSample.a);
+        } else {
+          gl_FragColor = vec4(base, uColor.a * texSample.a);
+        }
       }
       """
 
-    // 24 vertices (4 per face) with position (3) + normal (3)
+    // 24 vertices (4 per face): pos (3) + normal (3) + uv (2)
     private val UNIT_CUBE_VERTICES =
       floatArrayOf(
         // Front (+Z)
-        -0.5f, -0.5f, 0.5f, 0f, 0f, 1f,
-        0.5f, -0.5f, 0.5f, 0f, 0f, 1f,
-        0.5f, 0.5f, 0.5f, 0f, 0f, 1f,
-        -0.5f, 0.5f, 0.5f, 0f, 0f, 1f,
+        -0.5f, -0.5f, 0.5f, 0f, 0f, 1f, 0f, 1f,
+        0.5f, -0.5f, 0.5f, 0f, 0f, 1f, 1f, 1f,
+        0.5f, 0.5f, 0.5f, 0f, 0f, 1f, 1f, 0f,
+        -0.5f, 0.5f, 0.5f, 0f, 0f, 1f, 0f, 0f,
         // Back (-Z)
-        0.5f, -0.5f, -0.5f, 0f, 0f, -1f,
-        -0.5f, -0.5f, -0.5f, 0f, 0f, -1f,
-        -0.5f, 0.5f, -0.5f, 0f, 0f, -1f,
-        0.5f, 0.5f, -0.5f, 0f, 0f, -1f,
+        0.5f, -0.5f, -0.5f, 0f, 0f, -1f, 0f, 1f,
+        -0.5f, -0.5f, -0.5f, 0f, 0f, -1f, 1f, 1f,
+        -0.5f, 0.5f, -0.5f, 0f, 0f, -1f, 1f, 0f,
+        0.5f, 0.5f, -0.5f, 0f, 0f, -1f, 0f, 0f,
         // Left (-X)
-        -0.5f, -0.5f, -0.5f, -1f, 0f, 0f,
-        -0.5f, -0.5f, 0.5f, -1f, 0f, 0f,
-        -0.5f, 0.5f, 0.5f, -1f, 0f, 0f,
-        -0.5f, 0.5f, -0.5f, -1f, 0f, 0f,
+        -0.5f, -0.5f, -0.5f, -1f, 0f, 0f, 0f, 1f,
+        -0.5f, -0.5f, 0.5f, -1f, 0f, 0f, 1f, 1f,
+        -0.5f, 0.5f, 0.5f, -1f, 0f, 0f, 1f, 0f,
+        -0.5f, 0.5f, -0.5f, -1f, 0f, 0f, 0f, 0f,
         // Right (+X)
-        0.5f, -0.5f, 0.5f, 1f, 0f, 0f,
-        0.5f, -0.5f, -0.5f, 1f, 0f, 0f,
-        0.5f, 0.5f, -0.5f, 1f, 0f, 0f,
-        0.5f, 0.5f, 0.5f, 1f, 0f, 0f,
+        0.5f, -0.5f, 0.5f, 1f, 0f, 0f, 0f, 1f,
+        0.5f, -0.5f, -0.5f, 1f, 0f, 0f, 1f, 1f,
+        0.5f, 0.5f, -0.5f, 1f, 0f, 0f, 1f, 0f,
+        0.5f, 0.5f, 0.5f, 1f, 0f, 0f, 0f, 0f,
         // Top (+Y)
-        -0.5f, 0.5f, 0.5f, 0f, 1f, 0f,
-        0.5f, 0.5f, 0.5f, 0f, 1f, 0f,
-        0.5f, 0.5f, -0.5f, 0f, 1f, 0f,
-        -0.5f, 0.5f, -0.5f, 0f, 1f, 0f,
+        -0.5f, 0.5f, 0.5f, 0f, 1f, 0f, 0f, 1f,
+        0.5f, 0.5f, 0.5f, 0f, 1f, 0f, 1f, 1f,
+        0.5f, 0.5f, -0.5f, 0f, 1f, 0f, 1f, 0f,
+        -0.5f, 0.5f, -0.5f, 0f, 1f, 0f, 0f, 0f,
         // Bottom (-Y)
-        -0.5f, -0.5f, -0.5f, 0f, -1f, 0f,
-        0.5f, -0.5f, -0.5f, 0f, -1f, 0f,
-        0.5f, -0.5f, 0.5f, 0f, -1f, 0f,
-        -0.5f, -0.5f, 0.5f, 0f, -1f, 0f,
+        -0.5f, -0.5f, -0.5f, 0f, -1f, 0f, 0f, 1f,
+        0.5f, -0.5f, -0.5f, 0f, -1f, 0f, 1f, 1f,
+        0.5f, -0.5f, 0.5f, 0f, -1f, 0f, 1f, 0f,
+        -0.5f, -0.5f, 0.5f, 0f, -1f, 0f, 0f, 0f,
       )
 
     private val UNIT_CUBE_INDICES =
@@ -909,17 +948,14 @@ class RoomGLRenderer(
 
     private val UNIT_CUBE_EDGES =
       floatArrayOf(
-        // Bottom face
         -0.5f, -0.5f, -0.5f, 0.5f, -0.5f, -0.5f,
         0.5f, -0.5f, -0.5f, 0.5f, -0.5f, 0.5f,
         0.5f, -0.5f, 0.5f, -0.5f, -0.5f, 0.5f,
         -0.5f, -0.5f, 0.5f, -0.5f, -0.5f, -0.5f,
-        // Top face
         -0.5f, 0.5f, -0.5f, 0.5f, 0.5f, -0.5f,
         0.5f, 0.5f, -0.5f, 0.5f, 0.5f, 0.5f,
         0.5f, 0.5f, 0.5f, -0.5f, 0.5f, 0.5f,
         -0.5f, 0.5f, 0.5f, -0.5f, 0.5f, -0.5f,
-        // Verticals
         -0.5f, -0.5f, -0.5f, -0.5f, 0.5f, -0.5f,
         0.5f, -0.5f, -0.5f, 0.5f, 0.5f, -0.5f,
         0.5f, -0.5f, 0.5f, 0.5f, 0.5f, 0.5f,

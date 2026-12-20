@@ -1,8 +1,14 @@
 package com.example.ui.view3d
 
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
 import android.opengl.GLSurfaceView
+import android.os.Handler
+import android.os.Looper
 import android.view.MotionEvent
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,12 +24,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -34,6 +49,7 @@ import com.example.model.CameraPreset
 import com.example.model.EasyDesignState
 import com.example.model.ObjectClearances
 import com.example.model.PairwiseGap
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
@@ -52,13 +68,24 @@ fun Room3DView(
 ) {
   val context = LocalContext.current
   val lifecycleOwner = LocalLifecycleOwner.current
+  val density = LocalDensity.current
   val dark = state.isDarkTheme
   val latestDark by rememberUpdatedState(dark)
   val latestState by rememberUpdatedState(state)
   val latestOnSelect by rememberUpdatedState(onSelectObject)
   val latestOnDoubleTap by rememberUpdatedState(onDoubleTapObject)
 
-  val renderer = remember { RoomGLRenderer(isDarkThemeProvider = { latestDark }) }
+  var overlaySnapshot by remember { mutableStateOf(Room3DOverlaySnapshot()) }
+  val mainHandler = remember { Handler(Looper.getMainLooper()) }
+
+  val renderer = remember {
+    RoomGLRenderer(
+      isDarkThemeProvider = { latestDark },
+      onOverlayUpdated = { snapshot ->
+        mainHandler.post { overlaySnapshot = snapshot }
+      },
+    )
+  }
 
   val glView = remember {
     var downX = 0f
@@ -202,47 +229,174 @@ fun Room3DView(
     }
   }
 
+  val labelTextSizePx = with(density) { 11.5.dp.toPx() }
+  val arrowSizePx = with(density) { 7.dp.toPx() }
+  val dashEffect = remember(density) {
+    with(density) { PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()), 0f) }
+  }
+  val labelPaint = remember(labelTextSizePx) {
+    Paint(Paint.ANTI_ALIAS_FLAG).apply {
+      textSize = labelTextSizePx
+      typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+      textAlign = Paint.Align.CENTER
+    }
+  }
+  val pillPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
+  val pillBgArgb = if (dark) android.graphics.Color.argb(210, 26, 29, 33) else android.graphics.Color.argb(228, 240, 242, 245)
+
   Box(modifier = modifier.fillMaxSize()) {
     AndroidView(
       factory = { glView },
       modifier = Modifier.fillMaxSize().testTag("room_3d_gl_view"),
     )
 
-    // Slim camera preset pills along Top-Start (non-blocking)
-    Row(
+    // Razor-sharp native-DPI projected dimension arrows & dashed clearance lasers
+    Canvas(modifier = Modifier.fillMaxSize()) {
+      val snap = overlaySnapshot
+      if (snap.widthPx <= 1 || snap.heightPx <= 1) return@Canvas
+      val sx = size.width / snap.widthPx.toFloat()
+      val sy = size.height / snap.heightPx.toFloat()
+
+      for (line in snap.dimensionLines) {
+        drawProjectedDimensionLine(line, sx, sy, dashEffect, arrowSizePx, labelPaint, pillPaint, pillBgArgb)
+      }
+      for (line in snap.gapLines) {
+        drawProjectedDimensionLine(line, sx, sy, dashEffect, arrowSizePx, labelPaint, pillPaint, pillBgArgb)
+      }
+    }
+
+    // Frosted studio camera preset pills along Top-Start (non-blocking)
+    Surface(
+      shape = RoundedCornerShape(10.dp),
+      color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+      shadowElevation = 2.dp,
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
       modifier =
         Modifier.align(Alignment.TopStart)
-          .padding(horizontal = 8.dp, vertical = 0.dp)
-          .horizontalScroll(rememberScrollState()),
-      horizontalArrangement = Arrangement.spacedBy(4.dp),
-      verticalAlignment = Alignment.CenterVertically,
+          .padding(horizontal = 8.dp, vertical = 4.dp),
     ) {
-      CameraPreset.entries.forEach { preset ->
-        val active = state.cameraPreset == preset
-        Surface(
-          onClick = { onCameraPreset(preset) },
-          shape = RoundedCornerShape(6.dp),
-          color =
-            if (active) MaterialTheme.colorScheme.surface
-            else MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
-          border =
-            BorderStroke(
-              1.dp,
-              if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-              else MaterialTheme.colorScheme.outline,
-            ),
-          modifier = Modifier.testTag("camera_preset_${preset.name.lowercase()}"),
-        ) {
-          Text(
-            text = preset.label,
-            style = MaterialTheme.typography.labelSmall,
+      Row(
+        modifier =
+          Modifier.horizontalScroll(rememberScrollState())
+            .padding(horizontal = 4.dp, vertical = 0.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        CameraPreset.entries.forEach { preset ->
+          val active = state.cameraPreset == preset
+          Surface(
+            onClick = { onCameraPreset(preset) },
+            shape = RoundedCornerShape(7.dp),
             color =
-              if (active) MaterialTheme.colorScheme.onSurface
-              else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-          )
+              if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+              else Color.Transparent,
+            modifier = Modifier.testTag("camera_preset_${preset.name.lowercase()}"),
+          ) {
+            Text(
+              text = preset.label,
+              style = MaterialTheme.typography.labelSmall,
+              color =
+                if (active) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+            )
+          }
         }
       }
     }
   }
+}
+
+private fun DrawScope.drawProjectedDimensionLine(
+  line: ProjectedLine,
+  scaleX: Float,
+  scaleY: Float,
+  dashEffect: PathEffect,
+  arrowSize: Float,
+  labelPaint: Paint,
+  pillPaint: Paint,
+  pillBgArgb: Int,
+) {
+  val x1 = line.x1 * scaleX
+  val y1 = line.y1 * scaleY
+  val x2 = line.x2 * scaleX
+  val y2 = line.y2 * scaleY
+  val len = hypot(x2 - x1, y2 - y1)
+  if (len < 16f) return
+
+  val composeColor = Color(line.colorArgb)
+  val strokeW = if (line.dashed) 3.4f else 2.6f
+
+  drawLine(
+    color = composeColor,
+    start = Offset(x1, y1),
+    end = Offset(x2, y2),
+    strokeWidth = strokeW,
+    cap = StrokeCap.Round,
+    pathEffect = if (line.dashed) dashEffect else null,
+  )
+
+  val angle = atan2((y2 - y1).toDouble(), (x2 - x1).toDouble()).toFloat()
+  drawArrowHead(x2, y2, angle, arrowSize, composeColor)
+  if (line.bothArrows) {
+    drawArrowHead(x1, y1, angle + Math.PI.toFloat(), arrowSize, composeColor)
+  }
+
+  if (line.label.isBlank()) return
+  val mx = (x1 + x2) * 0.5f
+  val my = (y1 + y2) * 0.5f
+
+  // Slightly offset outer solid dimension label outward (never overlapping the wall)
+  val dx = (x2 - x1) / len
+  val dy = (y2 - y1) / len
+  var perpX = -dy
+  var perpY = dx
+  if (!line.showLabelBackdrop) {
+    if (kotlin.math.abs(dy) > kotlin.math.abs(dx)) {
+      if (perpX < 0f) { perpX = -perpX; perpY = -perpY }
+    } else {
+      if (perpY > 0f) { perpX = -perpX; perpY = -perpY }
+    }
+  }
+  val offsetMag = if (!line.showLabelBackdrop) 22f else 0f
+  val tx = mx + perpX * offsetMag
+  val ty = my + perpY * offsetMag
+
+  labelPaint.color = line.colorArgb
+  val fm = labelPaint.fontMetrics
+  val textW = labelPaint.measureText(line.label)
+  val textH = fm.descent - fm.ascent
+
+  if (line.showLabelBackdrop) {
+    val padX = 10f
+    val padY = 5f
+    pillPaint.color = pillBgArgb
+    val rect = RectF(tx - textW / 2f - padX, ty - textH / 2f - padY, tx + textW / 2f + padX, ty + textH / 2f + padY)
+    drawContext.canvas.nativeCanvas.drawRoundRect(rect, 8f, 8f, pillPaint)
+  }
+
+  val baseline = ty - (fm.ascent + fm.descent) / 2f
+  drawContext.canvas.nativeCanvas.drawText(line.label, tx, baseline, labelPaint)
+}
+
+private fun DrawScope.drawArrowHead(
+  tipX: Float,
+  tipY: Float,
+  angleRad: Float,
+  size: Float,
+  color: Color,
+) {
+  val spread = 0.48f
+  val p1x = tipX - size * cos(angleRad - spread)
+  val p1y = tipY - size * sin(angleRad - spread)
+  val p2x = tipX - size * cos(angleRad + spread)
+  val p2y = tipY - size * sin(angleRad + spread)
+  val path =
+    Path().apply {
+      moveTo(tipX, tipY)
+      lineTo(p1x, p1y)
+      lineTo(p2x, p2y)
+      close()
+    }
+  drawPath(path, color = color)
 }
