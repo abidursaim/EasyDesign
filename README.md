@@ -116,7 +116,7 @@ Every push to `main`/`master`, tag push (`v*`), or manual dispatch runs [`.githu
 ## Build Locally from Source
 
 ### Prerequisites
-- **JDK 17** and **Android SDK (API 36)**
+- **JDK 21** and **Android SDK (API 36)**
 - No `.env` file, Firebase project, or API keys are required to build or run.
 
 ### Commands
