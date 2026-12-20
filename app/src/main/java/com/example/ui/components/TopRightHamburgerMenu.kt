@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -36,20 +35,15 @@ import androidx.compose.material.icons.filled.Architecture
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.CompareArrows
-import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Dashboard
-import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.EditLocationAlt
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.ReceiptLong
-import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.RoomPreferences
-import androidx.compose.material.icons.filled.SpaceDashboard
-import androidx.compose.material.icons.filled.Straighten
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -65,9 +59,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.model.AppScreen
-import com.example.model.ClearanceMode
 import com.example.model.MeasurementUnit
+import com.example.model.ThemeMode
 import com.example.ui.theme.VermilionAccent
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -77,9 +72,7 @@ fun TopRightHamburgerDrawer(
   currentScreen: AppScreen,
   activeProjectName: String,
   measurementUnit: MeasurementUnit,
-  clearanceMode: ClearanceMode,
-  isSpaceViewActive: Boolean,
-  isOverallSpaceActive: Boolean,
+  themeMode: ThemeMode,
   isDarkTheme: Boolean,
   encryptionEnabled: Boolean,
   canUndo: Boolean,
@@ -92,23 +85,22 @@ fun TopRightHamburgerDrawer(
   onOpenBackupCenter: () -> Unit,
   onOpenCadExport: () -> Unit,
   onOpenPriceShortlist: () -> Unit,
+  onOpenGuides: () -> Unit,
+  onCheckForUpdate: () -> Unit,
   onOpenWelcomeGuide: () -> Unit,
   onOpenChangelog: () -> Unit,
   onOpenAbout: () -> Unit,
-  onToggleSpaceView: () -> Unit,
-  onToggleOverallSpace: () -> Unit,
-  onSelectClearanceMode: (ClearanceMode) -> Unit,
   onSelectUnit: (MeasurementUnit) -> Unit,
-  onToggleTheme: () -> Unit,
+  onSelectThemeMode: (ThemeMode) -> Unit,
   onUndo: () -> Unit,
   onRedo: () -> Unit,
   onTidyGrid: () -> Unit,
-  onClearRoom: () -> Unit,
-  onResetStarter: () -> Unit,
 ) {
   if (visible) {
     BackHandler(onBack = onDismiss)
   }
+
+  val isEditingProject = currentScreen == AppScreen.EDITOR
 
   Box(modifier = Modifier.fillMaxSize()) {
     AnimatedVisibility(
@@ -136,7 +128,7 @@ fun TopRightHamburgerDrawer(
     ) {
       Surface(
         modifier = Modifier.width(316.dp).fillMaxHeight(),
-        shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp),
+        shape = RoundedCornerShape(topStart = 12.dp, bottomStart = 12.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
       ) {
@@ -164,41 +156,43 @@ fun TopRightHamburgerDrawer(
             }
             IconButton(
               onClick = onDismiss,
-              modifier = Modifier.size(40.dp).testTag("hamburger_close_button"),
+              modifier = Modifier.testTag("hamburger_close_button"),
             ) {
               Icon(Icons.Default.Close, contentDescription = "Close menu")
             }
           }
 
+          // While working on a project, Navigation is removed from this menu (use Dashboard icon in top bar).
+          if (!isEditingProject) {
+            HorizontalDivider()
+            DrawerSectionTitle("Navigation")
+            DrawerMenuItem(
+              icon = Icons.Default.Dashboard,
+              title = "Projects Dashboard",
+              subtitle = "Shop, Room, House & all layouts",
+              selected = currentScreen == AppScreen.DASHBOARD,
+              testTag = "drawer_dashboard",
+              onClick = {
+                onDismiss()
+                onOpenDashboard()
+              },
+            )
+            DrawerMenuItem(
+              icon = Icons.Default.EditLocationAlt,
+              title = "2D / 3D Workspace",
+              subtitle = "Edit $activeProjectName",
+              selected = false,
+              testTag = "drawer_editor",
+              onClick = {
+                onDismiss()
+                onOpenEditor()
+              },
+            )
+          }
+
           HorizontalDivider()
 
-          DrawerSectionTitle("Navigation")
-          DrawerMenuItem(
-            icon = Icons.Default.Dashboard,
-            title = "Projects Dashboard",
-            subtitle = "Shop, Room, House & all layouts",
-            selected = currentScreen == AppScreen.DASHBOARD,
-            testTag = "drawer_dashboard",
-            onClick = {
-              onDismiss()
-              onOpenDashboard()
-            },
-          )
-          DrawerMenuItem(
-            icon = Icons.Default.EditLocationAlt,
-            title = "2D / 3D Workspace",
-            subtitle = "Edit $activeProjectName",
-            selected = currentScreen == AppScreen.EDITOR,
-            testTag = "drawer_editor",
-            onClick = {
-              onDismiss()
-              onOpenEditor()
-            },
-          )
-
-          HorizontalDivider()
-
-          DrawerSectionTitle("Estimate, AI, Backup & CAD")
+          DrawerSectionTitle(if (isEditingProject) "Estimate, AI & CAD" else "Estimate, AI, Backup & CAD")
           DrawerMenuItem(
             icon = Icons.Default.ReceiptLong,
             title = "Price Shortlist & 2D Estimate",
@@ -213,7 +207,7 @@ fun TopRightHamburgerDrawer(
           DrawerMenuItem(
             icon = Icons.Default.AutoAwesome,
             title = "AI Space Architect",
-            subtitle = "Offline default · Optional OpenRouter / Custom Key",
+            subtitle = "Privacy-first · Optional OpenRouter / Custom Key",
             accent = VermilionAccent,
             testTag = "drawer_ai",
             onClick = {
@@ -221,16 +215,18 @@ fun TopRightHamburgerDrawer(
               onOpenAiAssistant()
             },
           )
-          DrawerMenuItem(
-            icon = Icons.Default.Lock,
-            title = "Backup & Encryption",
-            subtitle = if (encryptionEnabled) "AES-256 ON · 4 backup ways" else "Plain JSON · 4 backup ways",
-            testTag = "drawer_backup",
-            onClick = {
-              onDismiss()
-              onOpenBackupCenter()
-            },
-          )
+          if (!isEditingProject) {
+            DrawerMenuItem(
+              icon = Icons.Default.Lock,
+              title = "Backup & Encryption",
+              subtitle = if (encryptionEnabled) "AES-256 ON · 4 backup ways" else "Plain JSON · 4 backup ways",
+              testTag = "drawer_backup",
+              onClick = {
+                onDismiss()
+                onOpenBackupCenter()
+              },
+            )
+          }
           DrawerMenuItem(
             icon = Icons.Default.Architecture,
             title = "Export CAD (.DXF / .OBJ / .SVG)",
@@ -242,7 +238,7 @@ fun TopRightHamburgerDrawer(
             },
           )
 
-          if (currentScreen == AppScreen.EDITOR) {
+          if (isEditingProject) {
             HorizontalDivider()
             DrawerSectionTitle("Workspace Tools")
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -272,49 +268,15 @@ fun TopRightHamburgerDrawer(
             }
 
             DrawerMenuItem(
-              icon = Icons.Default.CompareArrows,
-              title = if (isSpaceViewActive) "Exit Space View" else "Space View (1 or Multi-Select)",
-              subtitle = "1 item = 4-way clearance · 2+ = between items",
-              selected = isSpaceViewActive,
-              testTag = "drawer_space_view",
-              onClick = {
-                onToggleSpaceView()
-                onDismiss()
-              },
-            )
-            DrawerMenuItem(
-              icon = Icons.Default.SpaceDashboard,
-              title = if (isOverallSpaceActive) "Exit Overall Space" else "Overall Space View",
-              subtitle = "Show all room clearances & free floor %",
-              selected = isOverallSpaceActive,
-              testTag = "drawer_overall_space",
-              onClick = {
-                onToggleOverallSpace()
-                onDismiss()
-              },
-            )
-
-            DrawerMenuItem(
               icon = Icons.Default.RoomPreferences,
               title = "Room & Shutter Setup",
-              subtitle = "Dimensions, wall side, swing type",
+              subtitle = "Dimensions, wall side, door/shutter type",
               testTag = "drawer_room_setup",
               onClick = {
                 onDismiss()
                 onOpenRoomSetup()
               },
             )
-
-            Text("Clearance Overlay", style = MaterialTheme.typography.labelMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-              ClearanceMode.entries.forEach { mode ->
-                FilterChip(
-                  selected = clearanceMode == mode,
-                  onClick = { onSelectClearanceMode(mode) },
-                  label = { Text(mode.label) },
-                )
-              }
-            }
           }
 
           HorizontalDivider()
@@ -333,70 +295,75 @@ fun TopRightHamburgerDrawer(
             }
           }
 
-          DrawerMenuItem(
-            icon = if (isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
-            title = if (isDarkTheme) "Switch to Light Mode" else "Switch to Dark Mode",
-            subtitle = if (isDarkTheme) "Deep matte charcoal" else "Architectural paper white",
-            testTag = "drawer_theme_toggle",
-            onClick = onToggleTheme,
-          )
-
-          if (currentScreen == AppScreen.EDITOR) {
-            HorizontalDivider()
-            DrawerSectionTitle("Room Reset")
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text("Theme (${if (isDarkTheme) "Dark" else "Light"})", style = MaterialTheme.typography.labelMedium)
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            ThemeMode.entries.forEach { mode ->
               FilterChip(
-                selected = false,
-                onClick = {
-                  onClearRoom()
-                  onDismiss()
-                },
-                leadingIcon = { Icon(Icons.Default.DeleteSweep, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                label = { Text("Clear") },
-              )
-              FilterChip(
-                selected = false,
-                onClick = {
-                  onResetStarter()
-                  onDismiss()
-                },
-                leadingIcon = { Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                label = { Text("Reset") },
+                selected = themeMode == mode,
+                onClick = { onSelectThemeMode(mode) },
+                label = { Text(mode.label) },
+                modifier = Modifier.testTag("drawer_theme_${mode.name.lowercase()}"),
               )
             }
           }
 
+          // Bottom section: while editing a project, keep ONLY Quick Guides & Tips (remove Reset, Updates, Welcome, Changelog, About)
           HorizontalDivider()
           DrawerMenuItem(
-            icon = Icons.Default.Info,
-            title = "Welcome Guide",
-            subtitle = "App overview & drafting tips",
-            testTag = "drawer_welcome",
+            icon = Icons.Default.Lightbulb,
+            title = "Quick Guides & Tips",
+            subtitle = "Double-tap spaces, doors, currency & CAD",
+            testTag = "drawer_guides",
             onClick = {
               onDismiss()
-              onOpenWelcomeGuide()
+              onOpenGuides()
             },
           )
-          DrawerMenuItem(
-            icon = Icons.Default.History,
-            title = "Version Changelog (v1.3.0)",
-            subtitle = "View release notes & updates",
-            testTag = "drawer_changelog",
-            onClick = {
-              onDismiss()
-              onOpenChangelog()
-            },
-          )
-          DrawerMenuItem(
-            icon = Icons.Default.Info,
-            title = "About EasyDesign",
-            subtitle = "Offline privacy, MIT license & AI setup",
-            testTag = "drawer_about",
-            onClick = {
-              onDismiss()
-              onOpenAbout()
-            },
-          )
+          if (!isEditingProject) {
+            DrawerMenuItem(
+              icon = Icons.Default.SystemUpdate,
+              title = "Check for App Updates",
+              subtitle = "Auto-download & install release APKs",
+              testTag = "drawer_check_updates",
+              onClick = {
+                onDismiss()
+                onCheckForUpdate()
+              },
+            )
+            DrawerMenuItem(
+              icon = Icons.Default.Info,
+              title = "Welcome Guide",
+              subtitle = "App overview & setup",
+              testTag = "drawer_welcome",
+              onClick = {
+                onDismiss()
+                onOpenWelcomeGuide()
+              },
+            )
+            DrawerMenuItem(
+              icon = Icons.Default.History,
+              title = "Version Changelog (v${BuildConfig.VERSION_NAME})",
+              subtitle = "View release notes & updates",
+              testTag = "drawer_changelog",
+              onClick = {
+                onDismiss()
+                onOpenChangelog()
+              },
+            )
+            DrawerMenuItem(
+              icon = Icons.Default.Info,
+              title = "About EasyDesign",
+              subtitle = "Privacy-first, MIT license & auto-updates",
+              testTag = "drawer_about",
+              onClick = {
+                onDismiss()
+                onOpenAbout()
+              },
+            )
+          }
         }
       }
     }
@@ -424,7 +391,7 @@ private fun DrawerMenuItem(
 ) {
   Surface(
     onClick = onClick,
-    shape = RoundedCornerShape(12.dp),
+    shape = RoundedCornerShape(8.dp),
     color =
       if (selected) VermilionAccent.copy(alpha = 0.10f)
       else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),

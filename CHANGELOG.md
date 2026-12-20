@@ -5,6 +5,39 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [1.5.0] - 2026-12-19
+
+### Added & Changed
+- **Privacy-First Hardening:** Disabled OS cloud and device-transfer backups (`android:allowBackup="false"`, excluding `sharedpref`, `file`, and `database` in `backup_rules.xml` and `data_extraction_rules.xml`). Zero trackers, zero bundled keys, and strictly opt-in network calls.
+- **5-Page Interactive Welcome Onboarding (`WelcomeScreen`):** Swipeable onboarding covering Privacy-First Hero, Core 2D/3D/CAD features, Live Preferences (Unit, Currency + Auto-Detect, Theme), Local Vault & Auto-Backup toggle, and Optional AI setup.
+- **Unified Compact Swipeable Viewing Options Stack:** Moved **Space View** and **Overall** directly into the swipeable viewing options bar (`Space View | Overall | Off | Nearest | To Endings | All`).
+- **Removed `To Others` Mode:** Removed `ClearanceMode.TO_OTHERS` from the viewing options stack and renderers while keeping double-tap gap reveal intact.
+- **Compact Swipeable `2D | 3D | Split` + `Price Shortlist` Row:** Placed the compact swipeable view-mode stack and `Price Shortlist` button together in one row directly below the room measurement pill.
+- **Streamlined Editor Menu:** While editing a project, removed Navigation, Backup & Encryption, Space View, Overall Space View, Space Viewing Mode, Room Reset (`Clear`/`Reset`), and bottom buttons except **Quick Guides & Tips**.
+- **Moveable, Removable Realtime Floating AI Button (`FloatingAiBubble`):** When an AI provider is configured, displays a draggable floating pill in the bottom-right corner of the working area showing live stage status and elapsed time, with a remove (`×`) button and a toggle inside the AI sheet to restore it.
+- **2x Optional AI Suggestion for Fresh Installs:** Displays a dismissible optional AI setup card on the Dashboard up to 2 times when no AI provider is configured (`ai_suggest_shown_count`).
+- **Crisper Low-Radius Studio UI (`AppShapes`):** Reduced oversized pill (`50%`, `36.dp`) and card (`16.dp–20.dp`) corner radii to sharper architectural radii (`4.dp–12.dp`) across the app.
+
+---
+
+## [1.4.0] - 2026-12-19
+
+### Added & Changed
+- **System Theme Support (`ThemeMode`):** Defaults to **System** (`isSystemInDarkTheme()`) across Material 3 surfaces, 2D dot-matrix grid, and 3D OpenGL ES cutaway; added **System | Light | Dark** selector chips in Dashboard Options and Editor Menu.
+- **Reliable Device Currency Auto-Detection (`CurrencyDetector`):** Detects currency automatically using zero-permission Network Country ISO, SIM Country ISO, and Android Configuration Locale fallback, with an **Auto-Detect** button inside **Price Shortlist**.
+- **In-App Auto-Updater (`AppUpdater`):** Checks GitHub Releases (configurable `owner/repo` and auto-check toggle in **About -> App Updates**), streams `.apk` downloads with progress indicator, handles Android 8+ install-unknown-apps permission, and launches Android Package Installer via `FileProvider`.
+- **Auto-Backup (Local Vault):** Added local snapshot auto-backup toggle, frequency selector (`Every change`, `5 min`, `15 min`, `1 hour`), retention limit (`5`, `10`, `20`), and `Run Now` inside **Backup & Vault** without overwriting manual snapshots.
+- **Vault Moved to Three-Dot Options:** Simplified Dashboard floating bottom bar and surfaced **Backup & Vault** (with encryption & auto-backup status) at the top of the three-dot Options sheet.
+- **Vertical Editor Header & Shrinking Viewport:** Stacked `2D | 3D | Split` directly under the room measurements pill; converted Editor body to a `Column` so the 2D/3D canvas shrinks cleanly when the bottom bar appears instead of being overlapped.
+- **Space Viewing Modes & Double-Tap Reveal:** Added `Off`, `Nearest`, `To Others`, `To Endings`, and `All` clearance modes; double-tapping any object in 2D/3D toggles spaces from that object to all others; removed the Space View and Overall Space floating readout bars.
+- **11 Customizable Door / Shop Opening Types:** Expanded `DoorSwingType` with normal sideways doors (In-L, In-R, Out-L, Out-R), double swing, sliding, double glass slider, roll-up shutter, glass shop door, folding/bi-fold, and open archway with distinct 2D/3D/CAD rendering.
+- **AI Key Privacy UX & Low-Token Prompt:** Saving/testing an AI provider clears the pasted API key from the input box immediately and switches straight to the Prompt tab; replaced verbose system prompt with a compact, low-token EasyDesign-aware prompt instructing the model to ask brief clarifying questions.
+- **Suggested Guides (`GuidesSheet`):** Added dismissible contextual guide banner on the Dashboard and a dedicated **Quick Guides & Tips** sheet in Dashboard and Editor menus.
+- **Smooth In-Place APK Updates (CI Signing):** Updated `.github/workflows/build-apk.yml` and `android-ci.yml` to restore `debug.keystore.base64` when `KEYSTORE_BASE64` is absent (guaranteeing identical SHA-256 signing certs so updates install cleanly over existing installs), run full unit/Robolectric tests, and publish `EasyDesign-latest.apk` alongside versioned APKs with cert SHA-256 notes.
+- **README Screenshots:** Added four v1.4.0 screenshots (`dashboard.jpg`, `editor_2d.jpg`, `editor_3d.jpg`, `vault_updates.jpg`) under `docs/screenshots/`.
+
+---
+
 ## [1.3.0] - 2026-12-17
 
 ### Added & Changed

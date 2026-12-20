@@ -259,4 +259,40 @@ class GeometryEngineTest {
     assertTrue(extracted!!.startsWith("{\"title\": \"Mini Shop\""))
     assertTrue(extracted.endsWith("]}"))
   }
+
+  @Test
+  fun `computeWallEndings measures straight distances to all 4 room walls ignoring neighbors`() {
+    val target = LayoutObject("t", "Desk", 30, 20, 30, 0, 15, 25, 0, "#2563EB", "Work")
+    val blocker = LayoutObject("b", "Cabinet", 10, 20, 72, 0, 50, 25, 0, "#92400E", "Storage")
+    val endings = GeometryEngine.computeWallEndings(target, defaultRoom)
+    assertEquals(15, endings.left.distanceIn)
+    assertEquals("Left Wall", endings.left.targetLabel)
+    assertEquals(75 - 45, endings.right.distanceIn) // ignores blocker at x=50
+    assertEquals("Right Wall", endings.right.targetLabel)
+    assertEquals(25, endings.top.distanceIn)
+    assertEquals(104 - 45, endings.bottom.distanceIn)
+    assertNotNull(GeometryEngine.computeClearances(target, listOf(target, blocker), defaultRoom))
+  }
+
+  @Test
+  fun `computeGapsToOthers returns gap from target to every other object`() {
+    val a = LayoutObject("a", "Counter", 20, 20, 36, 0, 10, 10, 0, "#0284C7", "Display")
+    val b = LayoutObject("b", "Rack", 20, 20, 48, 0, 40, 10, 0, "#7C3AED", "Display")
+    val c = LayoutObject("c", "Stool", 12, 12, 18, 0, 10, 50, 0, "#475569", "Seating")
+
+    val gaps = GeometryEngine.computeGapsToOthers(a, listOf(a, b, c))
+    assertEquals(2, gaps.size)
+    val toB = gaps.first { it.idB == "b" }
+    val toC = gaps.first { it.idB == "c" }
+    assertEquals(10f, toB.gapIn, 0.01f)
+    assertEquals(20f, toC.gapIn, 0.01f)
+  }
+
+  @Test
+  fun `all 11 door swing types have unique non-blank labels and short labels`() {
+    val types = com.example.model.DoorSwingType.entries
+    assertEquals(11, types.size)
+    assertTrue(types.all { it.label.isNotBlank() && it.shortLabel.isNotBlank() })
+    assertEquals(11, types.map { it.shortLabel }.toSet().size)
+  }
 }

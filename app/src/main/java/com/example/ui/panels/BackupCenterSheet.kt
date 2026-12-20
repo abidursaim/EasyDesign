@@ -3,6 +3,8 @@ package com.example.ui.panels
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoMode
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
@@ -31,6 +34,7 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -54,6 +58,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.data.BackupCrypto
+import com.example.model.AutoBackupConfig
 import com.example.model.BackupSnapshotMeta
 import com.example.ui.theme.ClearanceGreen
 import com.example.ui.theme.ClearanceRed
@@ -62,12 +67,18 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BackupCenterSheetContent(
   encryptionEnabled: Boolean,
+  autoBackupConfig: AutoBackupConfig,
   snapshots: List<BackupSnapshotMeta>,
   projectCount: Int,
   onToggleEncryption: (Boolean) -> Unit,
+  onToggleAutoBackup: (Boolean) -> Unit,
+  onSetAutoBackupInterval: (Int) -> Unit,
+  onSetAutoBackupKeepMax: (Int) -> Unit,
+  onRunAutoBackupNow: () -> Unit,
   onExportBackupFile: (encrypt: Boolean, passphrase: String) -> Unit,
   onShareBackupFile: (encrypt: Boolean, passphrase: String) -> Unit,
   onSaveSnapshot: (label: String, encrypt: Boolean, passphrase: String) -> Unit,
@@ -194,6 +205,106 @@ fun BackupCenterSheetContent(
               modifier = Modifier.height(54.dp),
             ) {
               Text("Generate")
+            }
+          }
+        }
+      }
+    }
+
+    // Auto-Backup Card
+    Surface(
+      shape = RoundedCornerShape(14.dp),
+      color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+      border =
+        BorderStroke(
+          1.dp,
+          if (autoBackupConfig.enabled) VermilionAccent.copy(alpha = 0.5f)
+          else MaterialTheme.colorScheme.outline,
+        ),
+    ) {
+      Column(
+        modifier = Modifier.fillMaxWidth().padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.weight(1f),
+          ) {
+            Icon(
+              Icons.Default.AutoMode,
+              contentDescription = null,
+              tint = if (autoBackupConfig.enabled) VermilionAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Column {
+              Text("Auto-Backup (Local Vault)", style = MaterialTheme.typography.titleSmall)
+              val lastRunText =
+                if (autoBackupConfig.lastBackupMillis > 0L) {
+                  val fmt = SimpleDateFormat("MMM d, HH:mm", Locale.getDefault())
+                  "Last saved ${fmt.format(Date(autoBackupConfig.lastBackupMillis))}"
+                } else {
+                  "Saves plain JSON restore points automatically"
+                }
+              Text(
+                lastRunText,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+          Switch(
+            checked = autoBackupConfig.enabled,
+            onCheckedChange = onToggleAutoBackup,
+            modifier = Modifier.testTag("auto_backup_toggle"),
+          )
+        }
+
+        if (autoBackupConfig.enabled) {
+          Text("Frequency", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+          val intervalOptions = listOf(0 to "Every change", 5 to "5 min", 15 to "15 min", 60 to "1 hour")
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            intervalOptions.forEach { (mins, label) ->
+              FilterChip(
+                selected = autoBackupConfig.intervalMinutes == mins,
+                onClick = { onSetAutoBackupInterval(mins) },
+                label = { Text(label) },
+                modifier = Modifier.testTag("auto_backup_interval_$mins"),
+              )
+            }
+          }
+
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              Text("Keep last", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+              listOf(5, 10, 20).forEach { count ->
+                FilterChip(
+                  selected = autoBackupConfig.keepMaxCount == count,
+                  onClick = { onSetAutoBackupKeepMax(count) },
+                  label = { Text("$count") },
+                )
+              }
+            }
+            OutlinedButton(
+              onClick = onRunAutoBackupNow,
+              shape = RoundedCornerShape(50),
+              modifier = Modifier.testTag("auto_backup_now_button"),
+            ) {
+              Text("Run Now", style = MaterialTheme.typography.labelSmall)
             }
           }
         }
@@ -350,8 +461,9 @@ fun BackupCenterSheetContent(
               )
               Column(modifier = Modifier.weight(1f)) {
                 Text(snap.label, style = MaterialTheme.typography.titleSmall)
+                val kindTag = if (snap.isAuto) "Auto · " else ""
                 Text(
-                  "${if (snap.encrypted) "AES-256" else "Plain"} · ${snap.projectCount} projects · $timeStr",
+                  "$kindTag${if (snap.encrypted) "AES-256" else "Plain"} · ${snap.projectCount} projects · $timeStr",
                   style = MaterialTheme.typography.bodySmall,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

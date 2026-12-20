@@ -372,7 +372,15 @@ object PricedLayoutExporter {
     canvas.drawLine(sx1, sy1, sx2, sy2, linePaint)
     linePaint.color = Color.parseColor("#D97706")
     linePaint.strokeWidth = max(3.5f, scale * 0.45f)
+    if (sh.swingType == DoorSwingType.ARCHWAY) {
+      linePaint.pathEffect = DashPathEffect(floatArrayOf(10f, 6f), 0f)
+    }
     canvas.drawLine(sx1, sy1, sx2, sy2, linePaint)
+    linePaint.pathEffect = null
+    monoPaint.color = Color.parseColor("#B45309")
+    monoPaint.textSize = 15f
+    val labelOffsetY = if (sh.wall == WallSide.BACK) -12f else 22f
+    canvas.drawText(sh.swingType.shortLabel, (sx1 + sx2) / 2f, (sy1 + sy2) / 2f + labelOffsetY, monoPaint)
 
     // Placed objects with numbered badges and prices
     project.objects.sortedBy { it.elevationIn }.forEachIndexed { _, obj ->

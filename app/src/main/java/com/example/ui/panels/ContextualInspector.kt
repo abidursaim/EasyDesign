@@ -92,7 +92,7 @@ fun ContextualInspectorCard(
 ) {
   Surface(
     modifier = modifier,
-    shape = RoundedCornerShape(50),
+    shape = RoundedCornerShape(10.dp),
     color = MaterialTheme.colorScheme.surface.copy(alpha = if (isDragging) 0.88f else 1f),
     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
   ) {
@@ -123,7 +123,7 @@ fun ContextualInspectorCard(
         )
         Text(
           text =
-            "${UnitFormat.formatObjectSizeTag(obj.effectiveWidthIn, obj.effectiveDepthIn, measurementUnit)} · Double-tap item or tap Tune to edit",
+            "${UnitFormat.formatObjectSizeTag(obj.effectiveWidthIn, obj.effectiveDepthIn, measurementUnit)} · Double-tap to show/hide spaces · Tune to edit",
           style = MaterialTheme.typography.labelSmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           maxLines = 1,
@@ -383,7 +383,7 @@ fun MaximizedObjectEditSheetContent(
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       OutlinedButton(
         onClick = { onRotate90(obj.id) },
-        shape = RoundedCornerShape(50),
+        shape = RoundedCornerShape(8.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
         modifier = Modifier.weight(1f).heightIn(min = 44.dp).testTag("inspector_rotate_button"),
@@ -397,7 +397,7 @@ fun MaximizedObjectEditSheetContent(
           onDuplicate(obj.id)
           onClose()
         },
-        shape = RoundedCornerShape(50),
+        shape = RoundedCornerShape(8.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
         modifier = Modifier.weight(1f).heightIn(min = 44.dp).testTag("inspector_duplicate_button"),
@@ -411,7 +411,7 @@ fun MaximizedObjectEditSheetContent(
           onDelete(obj.id)
           onClose()
         },
-        shape = RoundedCornerShape(50),
+        shape = RoundedCornerShape(8.dp),
         border = BorderStroke(1.dp, ClearanceRed.copy(alpha = 0.45f)),
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
         modifier = Modifier.weight(1f).heightIn(min = 44.dp).testTag("inspector_delete_button"),
@@ -459,7 +459,7 @@ fun MaximizedObjectEditSheetContent(
         )
       }
       Surface(
-        shape = RoundedCornerShape(50),
+        shape = RoundedCornerShape(8.dp),
         color = MaterialTheme.colorScheme.surfaceVariant,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
       ) {
@@ -493,7 +493,7 @@ fun MaximizedObjectEditSheetContent(
     Button(
       onClick = onClose,
       colors = ButtonDefaults.buttonColors(containerColor = VermilionAccent),
-      shape = RoundedCornerShape(50),
+      shape = RoundedCornerShape(8.dp),
       modifier = Modifier.fillMaxWidth().height(48.dp).testTag("edit_sheet_done_button"),
     ) {
       Icon(Icons.Default.OpenInFull, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))

@@ -135,7 +135,12 @@ fun RoomSetupPanel(
       }
     }
 
-    Text("Opening Type", style = MaterialTheme.typography.labelMedium)
+    Text("Door / Shutter Type", style = MaterialTheme.typography.titleSmall)
+    Text(
+      "Customize shop opening: normal sideways door, slider, double door, roll-up shutter, glass door, folding, or archway.",
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
     FlowRow(
       horizontalArrangement = Arrangement.spacedBy(8.dp),
       verticalArrangement = Arrangement.spacedBy(6.dp),

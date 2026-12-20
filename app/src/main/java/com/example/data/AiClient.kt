@@ -160,6 +160,7 @@ object AiClient {
     project: LayoutProject,
     unit: MeasurementUnit,
     httpClient: OkHttpClient = defaultClient,
+    onProgress: ((String) -> Unit)? = null,
   ): Result<AiLayoutResponse> =
     withContext(Dispatchers.IO) {
       if (!config.isProviderSelected()) {
@@ -187,61 +188,26 @@ object AiClient {
         )
       }
 
-      val existingJson =
-        JSONArray().apply {
-          project.objects.forEach { obj ->
-            put(
-              JSONObject().apply {
-                put("name", obj.name)
-                put("widthIn", obj.widthIn)
-                put("depthIn", obj.depthIn)
-                put("heightIn", obj.heightIn)
-                put("elevationIn", obj.elevationIn)
-                put("xIn", obj.xIn)
-                put("yIn", obj.yIn)
-                put("rotation", obj.rotation)
-                put("category", obj.category)
-              }
-            )
+      val compactObjects =
+        if (project.objects.isEmpty()) "none"
+        else
+          project.objects.joinToString("; ") { o ->
+            "${o.name} ${o.widthIn}x${o.depthIn}x${o.heightIn}@${o.xIn},${o.yIn} e${o.elevationIn} r${o.rotation}"
           }
-        }
 
-      val systemPrompt =
-        """
-        You are EasyDesign AI Space Architect, an expert interior & shop layout planner.
-        Coordinates use inches from top-left (xIn=0..widthIn, yIn=0..lengthIn).
-        Current unit preference for explanation: ${unit.fullLabel}.
-        Keep walkway clearance >= 30 inches near doors/shutters whenever possible.
-        If the user asks to design, rearrange, optimize, or add furniture/items, respond with:
-        1) Short practical explanation.
-        2) A JSON block enclosed in ```json ... ``` matching:
-        {
-          "title": "Optional project title",
-          "room": {"widthIn": ${project.room.widthIn}, "lengthIn": ${project.room.lengthIn}, "wallHeightIn": ${project.room.wallHeightIn}},
-          "objects": [
-            {"name": "Glass Counter", "widthIn": 48, "depthIn": 20, "heightIn": 36, "elevationIn": 0, "xIn": 8, "yIn": 44, "rotation": 0, "color": "#0284C7", "category": "Display"}
-          ]
-        }
-        Allowed hex colors: ${DefaultData.swatchPalette.joinToString(", ")}.
-        Ensure every object fits inside widthIn x lengthIn (xIn + widthIn <= widthIn, yIn + depthIn <= lengthIn) and rotation is 0, 90, 180, or 270.
-        If the user only asks for a critique/review without layout changes, omit the JSON block.
-        """.trimIndent()
+      val systemPrompt = buildSystemPrompt(project.room, unit)
 
       val contextPrompt =
-        """
-        Project: "${project.name}" (${project.category.label})
-        Room: ${project.room.widthIn}" wide x ${project.room.lengthIn}" long x ${project.room.wallHeightIn}" high (${UnitFormat.formatRoomSizeBadge(project.room.widthIn, project.room.lengthIn, unit)})
-        Main Shutter/Door: ${project.shutter.swingType.label} on ${project.shutter.wall.label} wall, width=${project.shutter.widthIn}", offset=${project.shutter.offsetIn}"
-        Current Objects: $existingJson
-
-        User Request: $userPrompt
-        """.trimIndent()
+        "Space:\"${project.name}\"(${project.category.label}) " +
+          "${project.room.widthIn}x${project.room.lengthIn}x${project.room.wallHeightIn}in " +
+          "Door:${project.shutter.swingType.shortLabel}/${project.shutter.wall.name}/${project.shutter.widthIn}in@${project.shutter.offsetIn}in. " +
+          "Items:[$compactObjects]. Ask:$userPrompt"
 
       val payload =
         JSONObject().apply {
           put("model", model)
-          put("temperature", 0.35)
-          put("max_tokens", 4096)
+          put("temperature", 0.3)
+          put("max_tokens", 1200)
           put(
             "messages",
             JSONArray().apply {
@@ -257,10 +223,24 @@ object AiClient {
           )
         }
 
-      executeChatRequest(url, apiKey, payload, httpClient, allowReasoningAsReply = false).map { rawReply ->
-        parseLayoutReply(rawReply, project.room)
-      }
+      onProgress?.invoke("Connecting to ${config.providerType.label}...")
+      val result =
+        executeChatRequest(url, apiKey, payload, httpClient, allowReasoningAsReply = false) { stage ->
+          onProgress?.invoke(stage)
+        }.map { rawReply ->
+          onProgress?.invoke("Parsing layout...")
+          parseLayoutReply(rawReply, project.room)
+        }
+      result
     }
+
+  internal fun buildSystemPrompt(room: RoomConfig, unit: MeasurementUnit): String =
+    "EasyDesign AI Space Architect (privacy-first 2D/3D planner). " +
+      "Tools: 2D/3D, 11 door/shutter/archway types, clearances (Nearest/To Endings/All, double-tap reveal), price shortlist+PNG/PDF, DXF/OBJ/SVG, vault+auto-backup. " +
+      "Coords:inches top-left (x=0..${room.widthIn},y=0..${room.lengthIn}), unit=${unit.shortLabel}, walkway>=30in. " +
+      "Use low tokens, stay brief. If unclear, ask 1-2 short questions before guessing. " +
+      "Only for layout create/edit add compact ```json {\"title\":\"\",\"room\":{\"widthIn\":${room.widthIn},\"lengthIn\":${room.lengthIn},\"wallHeightIn\":${room.wallHeightIn}},\"objects\":[{\"name\":\"\",\"widthIn\":48,\"depthIn\":20,\"heightIn\":36,\"elevationIn\":0,\"xIn\":0,\"yIn\":0,\"rotation\":0,\"color\":\"#0284C7\",\"category\":\"Display\"}]}``` " +
+      "(rot:0/90/180/270). Omit JSON for advice."
 
   internal fun buildChatRequest(
     url: String,
@@ -289,10 +269,13 @@ object AiClient {
     payload: JSONObject,
     httpClient: OkHttpClient,
     allowReasoningAsReply: Boolean,
+    onProgress: ((String) -> Unit)? = null,
   ): Result<String> {
     return try {
       val request = buildChatRequest(url, apiKey, payload)
+      onProgress?.invoke("Waiting for model reply...")
       httpClient.newCall(request).execute().use { resp ->
+        onProgress?.invoke("Reading response...")
         val bodyStr = resp.body?.string().orEmpty()
         if (!resp.isSuccessful) {
           val apiMsg =

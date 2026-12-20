@@ -1,6 +1,6 @@
 {
   "name": "EasyDesign",
-  "description": "Fast offline-first 2D & 3D room and shop floor layout maker with live clearance overlays.",
+  "description": "Privacy-first offline 2D & 3D room and shop floor layout maker with live clearance overlays, optional user-key AI, and CAD export.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

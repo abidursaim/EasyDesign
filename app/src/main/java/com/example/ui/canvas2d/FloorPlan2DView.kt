@@ -82,7 +82,9 @@ import kotlin.math.roundToInt
 fun FloorPlan2DView(
   state: EasyDesignState,
   clearancesMap: Map<String, ObjectClearances>,
+  wallEndingsMap: Map<String, ObjectClearances>,
   pairwiseGaps: List<PairwiseGap>,
+  objectToOthersGaps: List<PairwiseGap>,
   onSelectObject: (String?) -> Unit,
   onDoubleTapObject: (String) -> Unit,
   onBeginDrag: () -> Unit,
@@ -99,6 +101,7 @@ fun FloorPlan2DView(
   val latestOnDoubleTap by rememberUpdatedState(onDoubleTapObject)
 
   var canvasSize by remember { mutableStateOf(IntSize.Zero) }
+  var lastFittedSize by remember { mutableStateOf(IntSize.Zero) }
   var scalePxPerIn by remember { mutableFloatStateOf(4f) }
   var panOffset by remember { mutableStateOf(Offset(64f, 64f)) }
   var hasInitializedFit by remember { mutableStateOf(false) }
@@ -109,10 +112,10 @@ fun FloorPlan2DView(
 
   fun fitRoomToView(size: IntSize, room: RoomConfig) {
     if (size.width <= 0 || size.height <= 0) return
-    val padLeft = 86f
-    val padTop = 92f
-    val padRight = 56f
-    val padBottom = 132f // Leave breathing room for floating bottom action dock
+    val padLeft = 82f
+    val padTop = 84f
+    val padRight = 52f
+    val padBottom = 52f // Dock & inspector live below viewport so no overlap padding needed
     val availW = (size.width - padLeft - padRight).coerceAtLeast(100f)
     val availH = (size.height - padTop - padBottom).coerceAtLeast(100f)
     val sx = availW / room.widthIn.toFloat()
@@ -126,12 +129,18 @@ fun FloorPlan2DView(
         x = padLeft + (availW - roomWpx) / 2f,
         y = padTop + (availH - roomHpx) / 2f,
       )
+    lastFittedSize = size
   }
 
   LaunchedEffect(canvasSize, state.room.widthIn, state.room.lengthIn) {
-    if (canvasSize.width > 0 && canvasSize.height > 0 && !hasInitializedFit) {
-      fitRoomToView(canvasSize, state.room)
-      hasInitializedFit = true
+    if (canvasSize.width > 0 && canvasSize.height > 0) {
+      val sizeChangedSignificantly =
+        abs(canvasSize.width - lastFittedSize.width) > 24 ||
+          abs(canvasSize.height - lastFittedSize.height) > 24
+      if (!hasInitializedFit || sizeChangedSignificantly) {
+        fitRoomToView(canvasSize, state.room)
+        hasInitializedFit = true
+      }
     }
   }
 
@@ -581,7 +590,7 @@ fun FloorPlan2DView(
         )
       }
 
-      // 8. Space View (1 item = 4-way clearance; 2+ items = pairwise gaps) OR Overall Space OR Clearance Overlay
+      // 8. Space View / Overall Space / Double-Tap Revealed Spaces / Clearance Mode
       if (state.isSpaceViewActive) {
         if (state.spaceSelectedIds.size == 1) {
           val onlyId = state.spaceSelectedIds.first()
@@ -619,25 +628,67 @@ fun FloorPlan2DView(
             textPaint = textPaint,
           )
         }
-      } else if (state.clearanceMode != ClearanceMode.OFF) {
-        val targets =
-          when (state.clearanceMode) {
-            ClearanceMode.SELECTED ->
-              state.objects.filter { it.id == state.selectedObjectId }
-            ClearanceMode.ALL_GAPS -> state.objects
-            ClearanceMode.OFF -> emptyList()
-          }
-        for (obj in targets) {
-          val clearances = clearancesMap[obj.id] ?: continue
-          drawClearancesOverlay(
-            clearances = clearances,
+      } else {
+        // Explicit double-tap revealed gaps to others (works even if ClearanceMode is OFF)
+        if (objectToOthersGaps.isNotEmpty() && state.clearanceMode != ClearanceMode.TO_WALLS) {
+          drawPairwiseGapsOverlay(
+            gaps = objectToOthersGaps,
             origin = origin,
             s = s,
             unit = state.measurementUnit,
-            compact = state.clearanceMode == ClearanceMode.ALL_GAPS && state.objects.size > 2,
             badgeBgPaint = badgeBgPaint,
             textPaint = textPaint,
           )
+        }
+
+        when (state.clearanceMode) {
+          ClearanceMode.OFF -> Unit
+          ClearanceMode.SELECTED -> {
+            val selId = state.selectedObjectId
+            if (selId != null && selId !in state.revealedSpaceObjectIds) {
+              clearancesMap[selId]?.let { clearances ->
+                drawClearancesOverlay(
+                  clearances = clearances,
+                  origin = origin,
+                  s = s,
+                  unit = state.measurementUnit,
+                  compact = false,
+                  badgeBgPaint = badgeBgPaint,
+                  textPaint = textPaint,
+                )
+              }
+            }
+          }
+          ClearanceMode.TO_WALLS -> {
+            val selId = state.selectedObjectId
+            if (selId != null) {
+              wallEndingsMap[selId]?.let { wallEndings ->
+                drawClearancesOverlay(
+                  clearances = wallEndings,
+                  origin = origin,
+                  s = s,
+                  unit = state.measurementUnit,
+                  compact = false,
+                  badgeBgPaint = badgeBgPaint,
+                  textPaint = textPaint,
+                )
+              }
+            }
+          }
+          ClearanceMode.ALL_GAPS -> {
+            for (obj in state.objects) {
+              val clearances = clearancesMap[obj.id] ?: continue
+              drawClearancesOverlay(
+                clearances = clearances,
+                origin = origin,
+                s = s,
+                unit = state.measurementUnit,
+                compact = state.objects.size > 2,
+                badgeBgPaint = badgeBgPaint,
+                textPaint = textPaint,
+              )
+            }
+          }
         }
       }
     }
@@ -650,7 +701,7 @@ fun FloorPlan2DView(
     ) {
       Surface(
         onClick = { fitRoomToView(canvasSize, state.room) },
-        shape = RoundedCornerShape(50),
+        shape = RoundedCornerShape(8.dp),
         color = colorScheme.surface,
         border = BorderStroke(1.dp, colorScheme.outline),
         modifier = Modifier.testTag("fit_room_button"),
@@ -672,7 +723,7 @@ fun FloorPlan2DView(
 
       Surface(
         onClick = onToggleSnap,
-        shape = RoundedCornerShape(50),
+        shape = RoundedCornerShape(8.dp),
         color = if (state.snap1Inch) colorScheme.primaryContainer else colorScheme.surface,
         border =
           BorderStroke(
@@ -888,6 +939,7 @@ private fun DrawScope.drawShutter2D(
         )
     }
 
+  val drawBaseLine = shutter.swingType != DoorSwingType.ARCHWAY
   drawLine(
     color = floorBg,
     start = start,
@@ -895,12 +947,50 @@ private fun DrawScope.drawShutter2D(
     strokeWidth = thickness + 4f,
   )
 
-  drawLine(
-    color = shutterColor,
-    start = start,
-    end = end,
-    strokeWidth = max(5f, s * 0.7f),
-  )
+  if (drawBaseLine) {
+    drawLine(
+      color = shutterColor,
+      start = start,
+      end = end,
+      strokeWidth = max(5f, s * 0.7f),
+    )
+  } else {
+    drawLine(
+      color = shutterColor.copy(alpha = 0.65f),
+      start = start,
+      end = end,
+      strokeWidth = 3f,
+      pathEffect = dash,
+    )
+  }
+
+  fun drawSingleSwingLeaf(hinge: Offset, latch: Offset, radius: Float, dirSign: Float, leafColor: Color) {
+    val swingTip = hinge + inwardNormal * (radius * dirSign)
+    drawLine(color = leafColor, start = hinge, end = swingTip, strokeWidth = 4f)
+    val topLeft = Offset(hinge.x - radius, hinge.y - radius)
+    val startAngle =
+      Math.toDegrees(
+          kotlin.math.atan2((latch.y - hinge.y).toDouble(), (latch.x - hinge.x).toDouble())
+        )
+        .toFloat()
+    val tipAngle =
+      Math.toDegrees(
+          kotlin.math.atan2((swingTip.y - hinge.y).toDouble(), (swingTip.x - hinge.x).toDouble())
+        )
+        .toFloat()
+    var sweep = tipAngle - startAngle
+    if (sweep > 180f) sweep -= 360f
+    if (sweep < -180f) sweep += 360f
+    drawArc(
+      color = leafColor.copy(alpha = 0.8f),
+      startAngle = startAngle,
+      sweepAngle = sweep,
+      useCenter = false,
+      topLeft = topLeft,
+      size = Size(radius * 2f, radius * 2f),
+      style = Stroke(width = 2.4f, pathEffect = dash),
+    )
+  }
 
   when (shutter.swingType) {
     DoorSwingType.ROLL_UP -> {
@@ -920,6 +1010,41 @@ private fun DrawScope.drawShutter2D(
       drawLine(shutterColor, track1, track2, strokeWidth = 3.8f)
       drawLine(shutterColor, track3, track4, strokeWidth = 3.8f)
     }
+    DoorSwingType.DOUBLE_SLIDER -> {
+      val q1 = start + (end - start) * 0.28f
+      val q2 = start + (end - start) * 0.72f
+      val glassTint = Color(0xFF0284C7)
+      drawLine(glassTint, start + inwardNormal * (2.6f * s), q1 + inwardNormal * (2.6f * s), strokeWidth = 4.2f)
+      drawLine(glassTint, q2 + inwardNormal * (2.6f * s), end + inwardNormal * (2.6f * s), strokeWidth = 4.2f)
+      drawLine(shutterColor, q1 - inwardNormal * (2.2f * s), q2 - inwardNormal * (2.2f * s), strokeWidth = 3.2f)
+    }
+    DoorSwingType.DOUBLE_SWING -> {
+      val mid = (start + end) / 2f
+      val half = w / 2f
+      drawSingleSwingLeaf(start, mid, half, 1f, shutterColor)
+      drawSingleSwingLeaf(end, mid, half, 1f, shutterColor)
+    }
+    DoorSwingType.GLASS_SWING -> {
+      val glassTint = Color(0xFF0284C7)
+      drawSingleSwingLeaf(start, end, w, 1f, glassTint)
+    }
+    DoorSwingType.BI_FOLD -> {
+      val panels = 4
+      val depth = min(w * 0.22f, 9f * s)
+      var prev = start
+      for (i in 1..panels) {
+        val t = i.toFloat() / panels.toFloat()
+        val base = start + (end - start) * t
+        val next = if (i % 2 == 1) base + inwardNormal * depth else base
+        drawLine(shutterColor, prev, next, strokeWidth = 3.6f)
+        prev = next
+      }
+    }
+    DoorSwingType.ARCHWAY -> {
+      val jambLen = min(8f, max(4f, thickness * 0.9f))
+      drawLine(shutterColor, start - inwardNormal * jambLen, start + inwardNormal * jambLen, strokeWidth = 4f)
+      drawLine(shutterColor, end - inwardNormal * jambLen, end + inwardNormal * jambLen, strokeWidth = 4f)
+    }
     DoorSwingType.INWARD_LEFT,
     DoorSwingType.INWARD_RIGHT,
     DoorSwingType.OUTWARD_LEFT,
@@ -933,32 +1058,7 @@ private fun DrawScope.drawShutter2D(
       val hinge = if (isLeftHinge) start else end
       val latch = if (isLeftHinge) end else start
       val dirSign = if (isInward) 1f else -1f
-      val swingTip = hinge + inwardNormal * (w * dirSign)
-
-      drawLine(color = shutterColor, start = hinge, end = swingTip, strokeWidth = 4f)
-      val topLeft = Offset(hinge.x - w, hinge.y - w)
-      val startAngle =
-        Math.toDegrees(
-            kotlin.math.atan2((latch.y - hinge.y).toDouble(), (latch.x - hinge.x).toDouble())
-          )
-          .toFloat()
-      val tipAngle =
-        Math.toDegrees(
-            kotlin.math.atan2((swingTip.y - hinge.y).toDouble(), (swingTip.x - hinge.x).toDouble())
-          )
-          .toFloat()
-      var sweep = tipAngle - startAngle
-      if (sweep > 180f) sweep -= 360f
-      if (sweep < -180f) sweep += 360f
-      drawArc(
-        color = shutterColor.copy(alpha = 0.8f),
-        startAngle = startAngle,
-        sweepAngle = sweep,
-        useCenter = false,
-        topLeft = topLeft,
-        size = Size(w * 2f, w * 2f),
-        style = Stroke(width = 2.4f, pathEffect = dash),
-      )
+      drawSingleSwingLeaf(hinge, latch, w, dirSign, shutterColor)
     }
   }
 
@@ -966,7 +1066,7 @@ private fun DrawScope.drawShutter2D(
   textPaint.color = shutterColor.toArgb()
   textPaint.textSize = 22f
   drawContext.canvas.nativeCanvas.drawText(
-    "${shutter.swingType.label.substringBefore(" ")} ${UnitFormat.formatDimension(shutter.widthIn, unit)}",
+    "${shutter.swingType.shortLabel} ${UnitFormat.formatDimension(shutter.widthIn, unit)}",
     midLabel.x,
     midLabel.y + 8f,
     textPaint,

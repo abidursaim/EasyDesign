@@ -10,19 +10,25 @@ enum class WallSide(val label: String) {
   RIGHT("Right"),
 }
 
-enum class DoorSwingType(val label: String) {
-  ROLL_UP("Roll-Up Shutter"),
-  SLIDING("Sliding"),
-  INWARD_LEFT("Inward Swing L"),
-  INWARD_RIGHT("Inward Swing R"),
-  OUTWARD_LEFT("Outward Swing L"),
-  OUTWARD_RIGHT("Outward Swing R"),
+enum class DoorSwingType(val label: String, val shortLabel: String) {
+  INWARD_LEFT("Normal Door (In-Left)", "Door In-L"),
+  INWARD_RIGHT("Normal Door (In-Right)", "Door In-R"),
+  OUTWARD_LEFT("Normal Door (Out-Left)", "Door Out-L"),
+  OUTWARD_RIGHT("Normal Door (Out-Right)", "Door Out-R"),
+  DOUBLE_SWING("Double Swing Door", "Double"),
+  SLIDING("Sliding Door", "Slider"),
+  DOUBLE_SLIDER("Double Glass Slider", "2x Slider"),
+  ROLL_UP("Roll-Up Shutter", "Shutter"),
+  GLASS_SWING("Glass Shop Door", "Glass"),
+  BI_FOLD("Folding / Bi-Fold", "Bi-Fold"),
+  ARCHWAY("Open Archway", "Archway"),
 }
 
 enum class ClearanceMode(val label: String) {
-  SELECTED("Selected"),
-  ALL_GAPS("All"),
   OFF("Off"),
+  SELECTED("Nearest"),
+  TO_WALLS("To Endings"),
+  ALL_GAPS("All"),
 }
 
 enum class ViewMode(val label: String) {
@@ -93,6 +99,14 @@ data class BackupSnapshotMeta(
   val encrypted: Boolean,
   val projectCount: Int,
   val sizeBytes: Long,
+  val isAuto: Boolean = false,
+)
+
+data class AutoBackupConfig(
+  val enabled: Boolean = false,
+  val intervalMinutes: Int = 15, // 0 = every change (debounced), 5, 15, 60
+  val keepMaxCount: Int = 10,
+  val lastBackupMillis: Long = 0L,
 )
 
 data class RoomConfig(
@@ -213,6 +227,12 @@ enum class CurrencyOption(val symbol: String, val label: String) {
   CUSTOM("$", "Custom"),
 }
 
+enum class ThemeMode(val label: String) {
+  SYSTEM("System"),
+  LIGHT("Light"),
+  DARK("Dark"),
+}
+
 data class OverallSpaceMetrics(
   val totalAreaSqIn: Int,
   val occupiedAreaSqIn: Int,
@@ -235,13 +255,18 @@ data class EasyDesignState(
   val isSpaceViewActive: Boolean = false,
   val isOverallSpaceActive: Boolean = false,
   val spaceSelectedIds: Set<String> = emptySet(),
+  val revealedSpaceObjectIds: Set<String> = emptySet(),
   val measurementUnit: MeasurementUnit = MeasurementUnit.FT_IN,
   val currency: CurrencyOption = CurrencyOption.USD,
   val customCurrencySymbol: String = "$",
+  val detectedCurrencyInfo: String = "",
   val viewMode: ViewMode = ViewMode.PLAN_2D,
   val clearanceMode: ClearanceMode = ClearanceMode.SELECTED,
   val snap1Inch: Boolean = true,
+  val themeMode: ThemeMode = ThemeMode.SYSTEM,
   val isDarkTheme: Boolean = false,
+  val dismissedGuideBanner: Boolean = false,
+  val showFloatingAiButton: Boolean = true,
   val hasInteracted: Boolean = false,
   val canUndo: Boolean = false,
   val canRedo: Boolean = false,

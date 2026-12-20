@@ -28,17 +28,25 @@ import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -47,8 +55,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
+import com.example.data.AppReleaseInfo
+import com.example.data.UpdateConfig
+import com.example.data.UpdateState
 import com.example.ui.theme.ClearanceAmber
 import com.example.ui.theme.ClearanceGreen
+import com.example.ui.theme.ClearanceRed
 import com.example.ui.theme.VermilionAccent
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -56,6 +68,13 @@ import com.example.ui.theme.VermilionAccent
 fun AboutSheetContent(
   aiProviderLabel: String,
   isAiConfigured: Boolean,
+  updateConfig: UpdateConfig,
+  updateState: UpdateState,
+  onToggleAutoCheckUpdates: (Boolean) -> Unit,
+  onSaveUpdateRepo: (String) -> Unit,
+  onCheckForUpdate: () -> Unit,
+  onDownloadAndInstall: (AppReleaseInfo) -> Unit,
+  onRetryInstall: (AppReleaseInfo, String) -> Unit,
   onOpenAiSetup: () -> Unit,
   onOpenWelcomeGuide: () -> Unit,
   onOpenChangelog: () -> Unit,
@@ -106,7 +125,7 @@ fun AboutSheetContent(
     ) {
       // Hero App Identity Card
       Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(10.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         modifier = Modifier.fillMaxWidth(),
@@ -120,7 +139,7 @@ fun AboutSheetContent(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
           ) {
             Surface(
-              shape = CircleShape,
+              shape = RoundedCornerShape(10.dp),
               color = VermilionAccent.copy(alpha = 0.14f),
               border = BorderStroke(1.dp, VermilionAccent.copy(alpha = 0.4f)),
               modifier = Modifier.size(48.dp),
@@ -153,7 +172,7 @@ fun AboutSheetContent(
           ) {
             AboutBadge("v${BuildConfig.VERSION_NAME}", VermilionAccent)
             AboutBadge("MIT Open Source", ClearanceGreen)
-            AboutBadge("100% Offline Ready", MaterialTheme.colorScheme.primary)
+            AboutBadge("Privacy-First", MaterialTheme.colorScheme.primary)
             AboutBadge(
               if (isAiConfigured) "AI: $aiProviderLabel" else "Zero Bundled Keys",
               ClearanceAmber,
@@ -166,9 +185,9 @@ fun AboutSheetContent(
       AboutSectionCard(
         icon = Icons.Default.CloudOff,
         accent = ClearanceGreen,
-        title = "Offline-First & Zero Bundled Credentials",
+        title = "Privacy-First & Zero Cloud Backups",
         body =
-          "EasyDesign ships with no developer API keys, no Firebase or cloud analytics, and no mandatory sign-in. Every project, preset, 2D/3D viewport, Space View calculation, Price Shortlist, and export works completely offline on your device.",
+          "EasyDesign ships with zero trackers, zero analytics, zero developer API keys, and android:allowBackup=\"false\" so Android cloud/device transfers never copy your workspace or keys. Network calls are strictly opt-in (AI provider you add or GitHub update check).",
       )
 
       AboutSectionCard(
@@ -195,10 +214,20 @@ fun AboutSheetContent(
           "EasyDesign is free, open-source software licensed under the MIT License. Contributions, architectural improvements, and security reviews are welcome on GitHub.",
       )
 
+      AppUpdatesCard(
+        updateConfig = updateConfig,
+        updateState = updateState,
+        onToggleAutoCheckUpdates = onToggleAutoCheckUpdates,
+        onSaveUpdateRepo = onSaveUpdateRepo,
+        onCheckForUpdate = onCheckForUpdate,
+        onDownloadAndInstall = onDownloadAndInstall,
+        onRetryInstall = onRetryInstall,
+      )
+
       // Quick Actions
       Button(
         onClick = onOpenAiSetup,
-        shape = RoundedCornerShape(50),
+        shape = RoundedCornerShape(8.dp),
         colors = ButtonDefaults.buttonColors(containerColor = VermilionAccent),
         modifier = Modifier.fillMaxWidth().height(48.dp).testTag("about_ai_setup_button"),
       ) {
@@ -216,7 +245,7 @@ fun AboutSheetContent(
       ) {
         OutlinedButton(
           onClick = onOpenWelcomeGuide,
-          shape = RoundedCornerShape(50),
+          shape = RoundedCornerShape(8.dp),
           modifier = Modifier.weight(1f).height(48.dp).testTag("about_open_welcome"),
         ) {
           Icon(Icons.Default.Info, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -225,7 +254,7 @@ fun AboutSheetContent(
         }
         OutlinedButton(
           onClick = onOpenChangelog,
-          shape = RoundedCornerShape(50),
+          shape = RoundedCornerShape(8.dp),
           modifier = Modifier.weight(1f).height(48.dp).testTag("about_open_changelog"),
         ) {
           Icon(Icons.Default.History, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -240,7 +269,7 @@ fun AboutSheetContent(
 @Composable
 private fun AboutBadge(label: String, color: Color) {
   Surface(
-    shape = RoundedCornerShape(50),
+    shape = RoundedCornerShape(6.dp),
     color = color.copy(alpha = 0.12f),
     border = BorderStroke(1.dp, color.copy(alpha = 0.4f)),
   ) {
@@ -248,7 +277,7 @@ private fun AboutBadge(label: String, color: Color) {
       label,
       style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
       color = color,
-      modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+      modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
     )
   }
 }
@@ -261,7 +290,7 @@ private fun AboutSectionCard(
   body: String,
 ) {
   Surface(
-    shape = RoundedCornerShape(14.dp),
+    shape = RoundedCornerShape(10.dp),
     color = MaterialTheme.colorScheme.surface,
     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
     modifier = Modifier.fillMaxWidth(),
@@ -284,6 +313,192 @@ private fun AboutSectionCard(
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+      }
+    }
+  }
+}
+
+@Composable
+private fun AppUpdatesCard(
+  updateConfig: UpdateConfig,
+  updateState: UpdateState,
+  onToggleAutoCheckUpdates: (Boolean) -> Unit,
+  onSaveUpdateRepo: (String) -> Unit,
+  onCheckForUpdate: () -> Unit,
+  onDownloadAndInstall: (AppReleaseInfo) -> Unit,
+  onRetryInstall: (AppReleaseInfo, String) -> Unit,
+) {
+  var repoInput by remember(updateConfig.repoSlug) { mutableStateOf(updateConfig.repoSlug) }
+
+  Surface(
+    shape = RoundedCornerShape(10.dp),
+    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+    modifier = Modifier.fillMaxWidth().testTag("about_updates_card"),
+  ) {
+    Column(
+      modifier = Modifier.padding(14.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          modifier = Modifier.weight(1f),
+        ) {
+          Icon(
+            Icons.Default.SystemUpdate,
+            contentDescription = null,
+            tint = VermilionAccent,
+            modifier = Modifier.size(20.dp),
+          )
+          Column {
+            Text("App Updates (Auto-Download & Install)", style = MaterialTheme.typography.titleSmall)
+            Text(
+              "Current: v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
+        Switch(
+          checked = updateConfig.autoCheckEnabled,
+          onCheckedChange = onToggleAutoCheckUpdates,
+          modifier = Modifier.testTag("update_auto_check_switch"),
+        )
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        OutlinedTextField(
+          value = repoInput,
+          onValueChange = { repoInput = it },
+          label = { Text("GitHub Repo (owner/repo)") },
+          placeholder = { Text("e.g. username/EasyDesign") },
+          singleLine = true,
+          modifier = Modifier.weight(1f).testTag("update_repo_input"),
+        )
+        OutlinedButton(
+          onClick = { onSaveUpdateRepo(repoInput) },
+          modifier = Modifier.height(48.dp).testTag("update_repo_save_button"),
+        ) {
+          Text("Save")
+        }
+      }
+
+      when (updateState) {
+        is UpdateState.Idle -> Unit
+        is UpdateState.Checking -> {
+          LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+          Text("Checking GitHub Releases...", style = MaterialTheme.typography.bodySmall)
+        }
+        is UpdateState.UpToDate -> {
+          Text(
+            "You're up to date on v${updateState.currentVersion}.",
+            style = MaterialTheme.typography.bodySmall,
+            color = ClearanceGreen,
+          )
+        }
+        is UpdateState.UpdateAvailable -> {
+          val rel = updateState.release
+          Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = VermilionAccent.copy(alpha = 0.08f),
+            border = BorderStroke(1.dp, VermilionAccent.copy(alpha = 0.35f)),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Column(
+              modifier = Modifier.padding(10.dp),
+              verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              Text(
+                "Update available: ${rel.tagName}",
+                style = MaterialTheme.typography.labelLarge,
+                color = VermilionAccent,
+              )
+              Text(rel.notes.take(240), style = MaterialTheme.typography.bodySmall)
+              Button(
+                onClick = { onDownloadAndInstall(rel) },
+                colors = ButtonDefaults.buttonColors(containerColor = VermilionAccent),
+                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("update_download_button"),
+              ) {
+                Text("Download & Install ${rel.tagName}", color = Color.White)
+              }
+            }
+          }
+        }
+        is UpdateState.Downloading -> {
+          val frac =
+            if (updateState.totalBytes > 0L) {
+              (updateState.downloadedBytes.toFloat() / updateState.totalBytes.toFloat()).coerceIn(0f, 1f)
+            } else {
+              -1f
+            }
+          if (frac >= 0f) {
+            LinearProgressIndicator(progress = { frac }, modifier = Modifier.fillMaxWidth())
+          } else {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+          }
+          val mbDown = updateState.downloadedBytes / (1024f * 1024f)
+          val label =
+            if (updateState.totalBytes > 0L) {
+              val mbTot = updateState.totalBytes / (1024f * 1024f)
+              String.format("Downloading APK: %.1f / %.1f MB", mbDown, mbTot)
+            } else {
+              String.format("Downloading APK: %.1f MB", mbDown)
+            }
+          Text(label, style = MaterialTheme.typography.bodySmall)
+        }
+        is UpdateState.ReadyToInstall -> {
+          Button(
+            onClick = { onRetryInstall(updateState.release, updateState.apkPath) },
+            colors = ButtonDefaults.buttonColors(containerColor = ClearanceGreen),
+            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("update_install_now_button"),
+          ) {
+            Text("Install ${updateState.release.tagName}", color = Color.White)
+          }
+        }
+        is UpdateState.NeedsInstallPermission -> {
+          Text(
+            "Allow 'Install unknown apps' for EasyDesign, then tap Install below.",
+            style = MaterialTheme.typography.bodySmall,
+            color = ClearanceAmber,
+          )
+          Button(
+            onClick = { onRetryInstall(updateState.release, updateState.apkPath) },
+            colors = ButtonDefaults.buttonColors(containerColor = VermilionAccent),
+            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("update_grant_install_button"),
+          ) {
+            Text("Allow & Install ${updateState.release.tagName}", color = Color.White)
+          }
+        }
+        is UpdateState.Error -> {
+          Text(
+            updateState.message,
+            style = MaterialTheme.typography.bodySmall,
+            color = ClearanceRed,
+          )
+        }
+      }
+
+      OutlinedButton(
+        onClick = {
+          if (repoInput.trim() != updateConfig.repoSlug.trim()) {
+            onSaveUpdateRepo(repoInput)
+          }
+          onCheckForUpdate()
+        },
+        enabled = updateState !is UpdateState.Checking && updateState !is UpdateState.Downloading,
+        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("update_check_now_button"),
+      ) {
+        Text("Check for Updates Now")
       }
     }
   }

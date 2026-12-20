@@ -45,11 +45,15 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SettingsBrightness
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -88,9 +92,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.model.LayoutProject
 import com.example.model.MeasurementUnit
 import com.example.model.ProjectCategory
+import com.example.model.ThemeMode
 import com.example.model.UnitFormat
 import com.example.model.WallSide
 import com.example.ui.theme.ClearanceAmber
@@ -108,9 +114,16 @@ fun DashboardScreen(
   activeProjectId: String,
   measurementUnit: MeasurementUnit,
   activeCurrencySymbol: String,
+  themeMode: ThemeMode,
   isDarkTheme: Boolean,
   encryptionEnabled: Boolean,
+  autoBackupEnabled: Boolean,
+  dismissedGuideBanner: Boolean,
+  isAiConfigured: Boolean,
+  shouldShowAiSuggestion: Boolean,
   openCreateDialogTrigger: Int,
+  onDismissAiSuggestion: () -> Unit,
+  onOpenAiProviderSetup: () -> Unit,
   onOpenProject: (String) -> Unit,
   onCreateProject: (
     name: String,
@@ -129,7 +142,11 @@ fun DashboardScreen(
   onOpenAiAssistant: () -> Unit,
   onOpenBackupCenter: () -> Unit,
   onSelectUnit: (MeasurementUnit) -> Unit,
+  onSelectThemeMode: (ThemeMode) -> Unit,
   onToggleTheme: () -> Unit,
+  onOpenGuides: () -> Unit,
+  onDismissGuideBanner: () -> Unit,
+  onCheckForUpdate: () -> Unit,
   onOpenWelcomeGuide: () -> Unit,
   onOpenChangelog: () -> Unit,
   onOpenAbout: () -> Unit,
@@ -177,15 +194,15 @@ fun DashboardScreen(
             ) {
               Text("EasyDesign", style = MaterialTheme.typography.titleLarge)
               Surface(
-                shape = RoundedCornerShape(50),
+                shape = RoundedCornerShape(6.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
               ) {
                 Text(
-                  "v1.3.0",
+                  "v${BuildConfig.VERSION_NAME}",
                   style = MaterialTheme.typography.labelSmall,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                  modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                 )
               }
             }
@@ -209,8 +226,22 @@ fun DashboardScreen(
                 modifier = Modifier.testTag("dashboard_theme_button"),
               ) {
                 Icon(
-                  if (isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
-                  contentDescription = "Toggle Light/Dark theme",
+                  when (themeMode) {
+                    ThemeMode.SYSTEM -> Icons.Default.SettingsBrightness
+                    ThemeMode.LIGHT -> Icons.Default.LightMode
+                    ThemeMode.DARK -> Icons.Default.DarkMode
+                  },
+                  contentDescription = "Theme: ${themeMode.label} (tap to cycle)",
+                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              IconButton(
+                onClick = { showMoreSheet = true },
+                modifier = Modifier.testTag("dashboard_more_button"),
+              ) {
+                Icon(
+                  Icons.Default.MoreVert,
+                  contentDescription = "More options & Vault",
                   tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
               }
@@ -243,7 +274,7 @@ fun DashboardScreen(
             }
             Button(
               onClick = { showCreateDialog = true },
-              shape = RoundedCornerShape(50),
+              shape = RoundedCornerShape(8.dp),
               colors = ButtonDefaults.buttonColors(containerColor = VermilionAccent),
               contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
               modifier = Modifier.testTag("new_project_button"),
@@ -262,7 +293,7 @@ fun DashboardScreen(
               placeholder = { Text("Search shop, room, house...") },
               leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
               singleLine = true,
-              shape = RoundedCornerShape(50),
+              shape = RoundedCornerShape(8.dp),
               modifier = Modifier.fillMaxWidth().testTag("dashboard_search_input"),
             )
 
@@ -288,6 +319,104 @@ fun DashboardScreen(
               }
             }
           }
+
+          if (shouldShowAiSuggestion && !isAiConfigured) {
+            Surface(
+              shape = RoundedCornerShape(10.dp),
+              color = VermilionAccent.copy(alpha = 0.08f),
+              border = BorderStroke(1.dp, VermilionAccent.copy(alpha = 0.35f)),
+              modifier = Modifier.fillMaxWidth().testTag("dashboard_ai_suggest_card"),
+            ) {
+              Column(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                  Icon(
+                    Icons.Default.AutoAwesome,
+                    contentDescription = null,
+                    tint = VermilionAccent,
+                    modifier = Modifier.size(18.dp),
+                  )
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                      "Optional: Add an AI Model",
+                      style = MaterialTheme.typography.titleSmall,
+                    )
+                    Text(
+                      "Connect your own OpenRouter free or custom key for layout help and the realtime floating AI button. You can skip and stay 100% offline.",
+                      style = MaterialTheme.typography.bodySmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  }
+                }
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Button(
+                    onClick = onOpenAiProviderSetup,
+                    shape = RoundedCornerShape(8.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = VermilionAccent),
+                    modifier = Modifier.weight(1f).heightIn(min = 42.dp).testTag("dashboard_ai_suggest_add_button"),
+                  ) {
+                    Text("Add AI Model", color = Color.White, style = MaterialTheme.typography.labelMedium)
+                  }
+                  OutlinedButton(
+                    onClick = onDismissAiSuggestion,
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.heightIn(min = 42.dp).testTag("dashboard_ai_suggest_dismiss_button"),
+                  ) {
+                    Text("Not Now", style = MaterialTheme.typography.labelMedium)
+                  }
+                }
+              }
+            }
+          }
+
+          if (!dismissedGuideBanner && projects.isNotEmpty()) {
+            Surface(
+              onClick = onOpenGuides,
+              shape = RoundedCornerShape(8.dp),
+              color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+              modifier = Modifier.fillMaxWidth().testTag("dashboard_guide_banner"),
+            ) {
+              Row(
+                modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Icon(
+                  Icons.Default.Lightbulb,
+                  contentDescription = null,
+                  tint = VermilionAccent,
+                  modifier = Modifier.size(18.dp),
+                )
+                Text(
+                  "Guide: Double-tap items in 2D/3D to reveal gaps · Tap for quick tips",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurface,
+                  modifier = Modifier.weight(1f),
+                )
+                IconButton(
+                  onClick = onDismissGuideBanner,
+                  modifier = Modifier.testTag("dismiss_guide_banner_button"),
+                ) {
+                  Icon(
+                    Icons.Default.Close,
+                    contentDescription = "Dismiss guide suggestion",
+                    modifier = Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+              }
+            }
+          }
         }
 
         if (projects.isEmpty()) {
@@ -301,7 +430,7 @@ fun DashboardScreen(
             contentAlignment = Alignment.Center,
           ) {
             Surface(
-              shape = RoundedCornerShape(20.dp),
+              shape = RoundedCornerShape(12.dp),
               color = MaterialTheme.colorScheme.surface,
               border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
               modifier = Modifier.fillMaxWidth(),
@@ -312,9 +441,9 @@ fun DashboardScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
               ) {
                 Surface(
-                  shape = CircleShape,
+                  shape = RoundedCornerShape(10.dp),
                   color = VermilionAccent.copy(alpha = 0.12f),
-                  modifier = Modifier.size(54.dp),
+                  modifier = Modifier.size(52.dp),
                 ) {
                   Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -346,7 +475,7 @@ fun DashboardScreen(
 
                 Button(
                   onClick = { showCreateDialog = true },
-                  shape = RoundedCornerShape(50),
+                  shape = RoundedCornerShape(8.dp),
                   colors = ButtonDefaults.buttonColors(containerColor = VermilionAccent),
                   modifier = Modifier.fillMaxWidth().height(50.dp).testTag("empty_create_project_button"),
                 ) {
@@ -356,8 +485,8 @@ fun DashboardScreen(
                 }
 
                 OutlinedButton(
-                  onClick = onOpenAiAssistant,
-                  shape = RoundedCornerShape(50),
+                  onClick = onOpenAiProviderSetup,
+                  shape = RoundedCornerShape(8.dp),
                   modifier = Modifier.fillMaxWidth().height(48.dp).testTag("empty_ai_first_project_button"),
                 ) {
                   Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = VermilionAccent, modifier = Modifier.size(18.dp))
@@ -399,7 +528,7 @@ fun DashboardScreen(
                   searchQuery = ""
                   selectedCategory = null
                 },
-                shape = RoundedCornerShape(50),
+                shape = RoundedCornerShape(8.dp),
               ) {
                 Text("Show All Projects")
               }
@@ -432,17 +561,15 @@ fun DashboardScreen(
       }
     }
 
-    // Google Photos-style Floating Translucent Pill Bottom Navigation Bar
+    // Floating Translucent Pill Bottom Navigation Bar (Vault moved to three-dot options menu)
     GooglePhotosFloatingNavBar(
       activeProjectExists = projects.isNotEmpty(),
-      encryptionEnabled = encryptionEnabled,
       isDarkTheme = isDarkTheme,
       onProjectsClick = {
         searchQuery = ""
         selectedCategory = null
       },
       onAiClick = onOpenAiAssistant,
-      onVaultClick = onOpenBackupCenter,
       onMoreClick = { showMoreSheet = true },
       modifier =
         Modifier
@@ -463,7 +590,22 @@ fun DashboardScreen(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
-        Text("EasyDesign Tools & Settings", style = MaterialTheme.typography.titleMedium)
+        Text("EasyDesign Options", style = MaterialTheme.typography.titleMedium)
+
+        val vaultSubtitle = buildString {
+          append(if (encryptionEnabled) "AES-256 ON" else "Plain JSON")
+          if (autoBackupEnabled) append(" · Auto-Backup ON")
+          append(" · Snapshots & Export")
+        }
+        DashboardMoreRow(
+          icon = Icons.Default.Lock,
+          title = "Backup & Vault",
+          subtitle = vaultSubtitle,
+          onClick = {
+            showMoreSheet = false
+            onOpenBackupCenter()
+          },
+        )
 
         val activeProj = projects.find { it.id == activeProjectId } ?: projects.firstOrNull()
         if (activeProj != null) {
@@ -516,6 +658,22 @@ fun DashboardScreen(
         }
 
         HorizontalDivider()
+        Text("Appearance", style = MaterialTheme.typography.labelMedium)
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+          ThemeMode.entries.forEach { mode ->
+            FilterChip(
+              selected = themeMode == mode,
+              onClick = { onSelectThemeMode(mode) },
+              label = { Text(mode.label) },
+              modifier = Modifier.testTag("dashboard_theme_${mode.name.lowercase()}"),
+            )
+          }
+        }
+
+        HorizontalDivider()
         Text("Measurement Unit", style = MaterialTheme.typography.labelMedium)
         FlowRow(
           horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -532,6 +690,24 @@ fun DashboardScreen(
 
         HorizontalDivider()
         DashboardMoreRow(
+          icon = Icons.Default.Lightbulb,
+          title = "Quick Guides & Tips",
+          subtitle = "Double-tap spaces, door types, currency & CAD tips",
+          onClick = {
+            showMoreSheet = false
+            onOpenGuides()
+          },
+        )
+        DashboardMoreRow(
+          icon = Icons.Default.SystemUpdate,
+          title = "Check for App Updates",
+          subtitle = "Auto-download & install new GitHub release APKs",
+          onClick = {
+            showMoreSheet = false
+            onCheckForUpdate()
+          },
+        )
+        DashboardMoreRow(
           icon = Icons.Default.Info,
           title = "Welcome Guide",
           subtitle = "Overview of 2D/3D, Space View, AI & Vault",
@@ -542,7 +718,7 @@ fun DashboardScreen(
         )
         DashboardMoreRow(
           icon = Icons.Default.History,
-          title = "Version Changelog (v1.3.0)",
+          title = "Version Changelog (v${BuildConfig.VERSION_NAME})",
           subtitle = "Release notes & updates",
           onClick = {
             showMoreSheet = false
@@ -552,7 +728,7 @@ fun DashboardScreen(
         DashboardMoreRow(
           icon = Icons.Default.Info,
           title = "About EasyDesign",
-          subtitle = "100% offline privacy, MIT license & AI provider setup",
+          subtitle = "Privacy-first offline design, MIT license & updates",
           onClick = {
             showMoreSheet = false
             onOpenAbout()
@@ -609,11 +785,9 @@ fun DashboardScreen(
 @Composable
 private fun GooglePhotosFloatingNavBar(
   activeProjectExists: Boolean,
-  encryptionEnabled: Boolean,
   isDarkTheme: Boolean,
   onProjectsClick: () -> Unit,
   onAiClick: () -> Unit,
-  onVaultClick: () -> Unit,
   onMoreClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -622,9 +796,9 @@ private fun GooglePhotosFloatingNavBar(
   val borderStroke = MaterialTheme.colorScheme.outline.copy(alpha = if (isDarkTheme) 0.55f else 0.7f)
 
   Surface(
-    shape = RoundedCornerShape(36.dp),
+    shape = RoundedCornerShape(12.dp),
     color = translucentSurface,
-    shadowElevation = 10.dp,
+    shadowElevation = 8.dp,
     border = BorderStroke(1.dp, borderStroke),
     modifier = modifier.fillMaxWidth().testTag("dashboard_floating_navbar"),
   ) {
@@ -652,17 +826,8 @@ private fun GooglePhotosFloatingNavBar(
         modifier = Modifier.weight(1f),
       )
       FloatingNavPillItem(
-        icon = Icons.Default.Lock,
-        label = if (encryptionEnabled) "Vault" else "Backup",
-        selected = false,
-        accentTint = if (encryptionEnabled) ClearanceGreen else MaterialTheme.colorScheme.onSurfaceVariant,
-        testTag = "nav_vault",
-        onClick = onVaultClick,
-        modifier = Modifier.weight(1f),
-      )
-      FloatingNavPillItem(
-        icon = Icons.Default.MoreHoriz,
-        label = if (activeProjectExists) "More" else "Tools",
+        icon = Icons.Default.MoreVert,
+        label = if (activeProjectExists) "More" else "Options",
         selected = false,
         accentTint = MaterialTheme.colorScheme.onSurfaceVariant,
         testTag = "nav_more",
@@ -690,7 +855,7 @@ private fun FloatingNavPillItem(
     modifier =
       modifier
         .heightIn(min = 48.dp)
-        .clip(RoundedCornerShape(28.dp))
+        .clip(RoundedCornerShape(8.dp))
         .background(bg)
         .clickable(onClick = onClick)
         .padding(vertical = 6.dp, horizontal = 4.dp)
@@ -729,7 +894,7 @@ private fun DashboardMoreRow(
 ) {
   Surface(
     onClick = onClick,
-    shape = RoundedCornerShape(12.dp),
+    shape = RoundedCornerShape(8.dp),
     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
     modifier = Modifier.fillMaxWidth(),
@@ -769,7 +934,7 @@ private fun ProjectDashboardCard(
 
   Surface(
     onClick = onOpen,
-    shape = RoundedCornerShape(16.dp),
+    shape = RoundedCornerShape(10.dp),
     color = MaterialTheme.colorScheme.surface,
     border =
       BorderStroke(
@@ -787,13 +952,13 @@ private fun ProjectDashboardCard(
         modifier =
           Modifier.fillMaxWidth()
             .height(126.dp)
-            .background(MaterialTheme.colorScheme.background, RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.background, RoundedCornerShape(8.dp))
             .padding(10.dp),
       ) {
         MiniBlueprintPreview(project = project, modifier = Modifier.fillMaxSize())
 
         Surface(
-          shape = RoundedCornerShape(50),
+          shape = RoundedCornerShape(6.dp),
           color = MaterialTheme.colorScheme.surface,
           border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
           modifier = Modifier.align(Alignment.TopStart),
@@ -807,7 +972,7 @@ private fun ProjectDashboardCard(
 
         if (isActive) {
           Surface(
-            shape = RoundedCornerShape(50),
+            shape = RoundedCornerShape(6.dp),
             color = VermilionAccent,
             modifier = Modifier.align(Alignment.TopEnd),
           ) {
@@ -966,7 +1131,7 @@ private fun EmptyGuideStep(
   detail: String,
 ) {
   Surface(
-    shape = RoundedCornerShape(12.dp),
+    shape = RoundedCornerShape(8.dp),
     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
     modifier = Modifier.fillMaxWidth(),
@@ -977,7 +1142,7 @@ private fun EmptyGuideStep(
       horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
       Surface(
-        shape = CircleShape,
+        shape = RoundedCornerShape(6.dp),
         color = VermilionAccent.copy(alpha = 0.14f),
         modifier = Modifier.size(26.dp),
       ) {

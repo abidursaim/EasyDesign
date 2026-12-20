@@ -6,6 +6,7 @@ import com.example.domain.GeometryEngine
 import com.example.model.AiConfig
 import com.example.model.AiProviderType
 import com.example.model.AppScreen
+import com.example.model.AutoBackupConfig
 import com.example.model.BackupSnapshotMeta
 import com.example.model.ClearanceMode
 import com.example.model.CurrencyOption
@@ -19,6 +20,7 @@ import com.example.model.ObjectPreset
 import com.example.model.ProjectCategory
 import com.example.model.RoomConfig
 import com.example.model.ShutterConfig
+import com.example.model.ThemeMode
 import com.example.model.ViewMode
 import com.example.model.WallSide
 import java.io.File
@@ -110,6 +112,58 @@ class LayoutStorage(private val context: Context) {
     prefs.edit().putBoolean(KEY_BACKUP_ENCRYPT_DEFAULT, enabled).apply()
   }
 
+  fun loadAutoBackupConfig(): AutoBackupConfig {
+    return AutoBackupConfig(
+      enabled = prefs.getBoolean(KEY_AUTO_BACKUP_ENABLED, false),
+      intervalMinutes = prefs.getInt(KEY_AUTO_BACKUP_INTERVAL, 15),
+      keepMaxCount = prefs.getInt(KEY_AUTO_BACKUP_KEEP_MAX, 10).coerceIn(3, 50),
+      lastBackupMillis = prefs.getLong(KEY_AUTO_BACKUP_LAST_MS, 0L),
+    )
+  }
+
+  fun saveAutoBackupConfig(config: AutoBackupConfig) {
+    prefs
+      .edit()
+      .putBoolean(KEY_AUTO_BACKUP_ENABLED, config.enabled)
+      .putInt(KEY_AUTO_BACKUP_INTERVAL, config.intervalMinutes)
+      .putInt(KEY_AUTO_BACKUP_KEEP_MAX, config.keepMaxCount.coerceIn(3, 50))
+      .putLong(KEY_AUTO_BACKUP_LAST_MS, config.lastBackupMillis)
+      .apply()
+  }
+
+  fun loadUpdateConfig(): UpdateConfig {
+    return UpdateConfig(
+      autoCheckEnabled = prefs.getBoolean(KEY_UPDATE_AUTO_CHECK, false),
+      repoSlug = prefs.getString(KEY_UPDATE_REPO_SLUG, "") ?: "",
+    )
+  }
+
+  fun saveUpdateConfig(config: UpdateConfig) {
+    prefs
+      .edit()
+      .putBoolean(KEY_UPDATE_AUTO_CHECK, config.autoCheckEnabled)
+      .putString(KEY_UPDATE_REPO_SLUG, config.repoSlug.trim())
+      .apply()
+  }
+
+  fun hasUserSelectedCurrency(): Boolean = prefs.getBoolean(KEY_CURRENCY_USER_SELECTED, false)
+
+  fun markUserSelectedCurrency() {
+    prefs.edit().putBoolean(KEY_CURRENCY_USER_SELECTED, true).apply()
+  }
+
+  fun getAiSuggestShownCount(): Int = prefs.getInt(KEY_AI_SUGGEST_SHOWN_COUNT, 0)
+
+  fun incrementAiSuggestShownCount(): Int {
+    val next = getAiSuggestShownCount() + 1
+    prefs.edit().putInt(KEY_AI_SUGGEST_SHOWN_COUNT, next).apply()
+    return next
+  }
+
+  fun resetAiSuggestShownCount() {
+    prefs.edit().putInt(KEY_AI_SUGGEST_SHOWN_COUNT, 0).apply()
+  }
+
   fun listSnapshots(): List<BackupSnapshotMeta> {
     val files = snapshotDir.listFiles { f -> f.isFile && f.name.endsWith(".pcbak") } ?: return emptyList()
     return files
@@ -119,6 +173,7 @@ class LayoutStorage(private val context: Context) {
           val inspection = BackupCrypto.inspectBackup(text)
           val id = file.name.removeSuffix(".pcbak")
           val label = prefs.getString("snap_label_$id", id) ?: id
+          val isAuto = id.startsWith("snap_auto_")
           BackupSnapshotMeta(
             id = id,
             label = label,
@@ -126,6 +181,7 @@ class LayoutStorage(private val context: Context) {
             encrypted = inspection.isEncrypted,
             projectCount = inspection.projectCount,
             sizeBytes = file.length(),
+            isAuto = isAuto,
           )
         }
           .getOrNull()
@@ -136,8 +192,10 @@ class LayoutStorage(private val context: Context) {
   fun saveSnapshot(
     label: String,
     packedBackupText: String,
+    isAuto: Boolean = false,
   ): BackupSnapshotMeta {
-    val id = "snap_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(4)}"
+    val prefix = if (isAuto) "snap_auto" else "snap"
+    val id = "${prefix}_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(4)}"
     val file = File(snapshotDir, "$id.pcbak")
     file.writeText(packedBackupText)
     prefs.edit().putString("snap_label_$id", label).apply()
@@ -149,7 +207,14 @@ class LayoutStorage(private val context: Context) {
       encrypted = inspection.isEncrypted,
       projectCount = inspection.projectCount,
       sizeBytes = file.length(),
+      isAuto = isAuto,
     )
+  }
+
+  fun pruneAutoSnapshots(keepMax: Int) {
+    val autoSnaps = listSnapshots().filter { it.isAuto }
+    if (autoSnaps.size <= keepMax) return
+    autoSnaps.drop(keepMax.coerceAtLeast(1)).forEach { deleteSnapshot(it.id) }
   }
 
   fun readSnapshotContent(snapshotId: String): String? {
@@ -235,7 +300,10 @@ class LayoutStorage(private val context: Context) {
       root.put("clearanceMode", state.clearanceMode.name)
       root.put("measurementUnit", state.measurementUnit.name)
       root.put("snap1Inch", state.snap1Inch)
+      root.put("themeMode", state.themeMode.name)
       root.put("isDarkTheme", state.isDarkTheme)
+      root.put("dismissedGuideBanner", state.dismissedGuideBanner)
+      root.put("showFloatingAiButton", state.showFloatingAiButton)
       root.put("hasInteracted", state.hasInteracted)
     }
 
@@ -303,7 +371,16 @@ class LayoutStorage(private val context: Context) {
       else if (rawScreen == AppScreen.EDITOR && activeProject == null) AppScreen.DASHBOARD
       else rawScreen
     val snap1Inch = root.optBoolean("snap1Inch", true)
+    val themeMode =
+      if (root.has("themeMode")) {
+        runCatching { ThemeMode.valueOf(root.optString("themeMode", ThemeMode.SYSTEM.name)) }
+          .getOrDefault(ThemeMode.SYSTEM)
+      } else {
+        ThemeMode.SYSTEM
+      }
     val isDarkTheme = root.optBoolean("isDarkTheme", false)
+    val dismissedGuideBanner = root.optBoolean("dismissedGuideBanner", false)
+    val showFloatingAiButton = root.optBoolean("showFloatingAiButton", true)
     val hasInteracted = root.optBoolean("hasInteracted", false)
     val currency =
       runCatching { CurrencyOption.valueOf(root.optString("currency", CurrencyOption.USD.name)) }
@@ -326,7 +403,10 @@ class LayoutStorage(private val context: Context) {
       viewMode = viewMode,
       clearanceMode = clearanceMode,
       snap1Inch = snap1Inch,
+      themeMode = themeMode,
       isDarkTheme = isDarkTheme,
+      dismissedGuideBanner = dismissedGuideBanner,
+      showFloatingAiButton = showFloatingAiButton,
       hasInteracted = hasInteracted,
     )
   }
@@ -494,5 +574,13 @@ class LayoutStorage(private val context: Context) {
     private const val KEY_AI_KEY = "ai_custom_key"
     private const val KEY_AI_USER_CHOSEN = "ai_user_chosen_provider"
     private const val KEY_BACKUP_ENCRYPT_DEFAULT = "backup_encrypt_default"
+    private const val KEY_AUTO_BACKUP_ENABLED = "auto_backup_enabled"
+    private const val KEY_AUTO_BACKUP_INTERVAL = "auto_backup_interval_min"
+    private const val KEY_AUTO_BACKUP_KEEP_MAX = "auto_backup_keep_max"
+    private const val KEY_AUTO_BACKUP_LAST_MS = "auto_backup_last_ms"
+    private const val KEY_UPDATE_AUTO_CHECK = "update_auto_check"
+    private const val KEY_UPDATE_REPO_SLUG = "update_repo_slug"
+    private const val KEY_CURRENCY_USER_SELECTED = "currency_user_selected"
+    private const val KEY_AI_SUGGEST_SHOWN_COUNT = "ai_suggest_shown_count"
   }
 }

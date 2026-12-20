@@ -206,75 +206,148 @@ object GeometryEngine {
     return objects.associate { obj -> obj.id to computeClearances(obj, objects, room) }
   }
 
+  fun computeWallEndings(
+    target: LayoutObject,
+    room: RoomConfig,
+  ): ObjectClearances {
+    val tLeft = target.xIn.coerceAtLeast(0)
+    val tRight = target.rightIn
+    val tTop = target.yIn.coerceAtLeast(0)
+    val tBottom = target.bottomIn
+    val midX = (tLeft + tRight) / 2f
+    val midY = (tTop + tBottom) / 2f
+
+    val leftDist = tLeft
+    val rightDist = (room.widthIn - tRight).coerceAtLeast(0)
+    val topDist = tTop
+    val bottomDist = (room.lengthIn - tBottom).coerceAtLeast(0)
+
+    return ObjectClearances(
+      objectId = target.id,
+      left =
+        ClearanceGap(
+          direction = Direction.LEFT,
+          distanceIn = leftDist,
+          startX = tLeft.toFloat(),
+          startY = midY,
+          endX = 0f,
+          endY = midY,
+          targetLabel = "Left Wall",
+        ),
+      right =
+        ClearanceGap(
+          direction = Direction.RIGHT,
+          distanceIn = rightDist,
+          startX = tRight.toFloat(),
+          startY = midY,
+          endX = room.widthIn.toFloat(),
+          endY = midY,
+          targetLabel = "Right Wall",
+        ),
+      top =
+        ClearanceGap(
+          direction = Direction.TOP,
+          distanceIn = topDist,
+          startX = midX,
+          startY = tTop.toFloat(),
+          endX = midX,
+          endY = 0f,
+          targetLabel = "Back Wall",
+        ),
+      bottom =
+        ClearanceGap(
+          direction = Direction.BOTTOM,
+          distanceIn = bottomDist,
+          startX = midX,
+          startY = tBottom.toFloat(),
+          endX = midX,
+          endY = room.lengthIn.toFloat(),
+          targetLabel = "Front Wall",
+        ),
+      hasOverlap = false,
+    )
+  }
+
+  fun computeGapsToOthers(
+    target: LayoutObject,
+    allObjects: List<LayoutObject>,
+  ): List<com.example.model.PairwiseGap> {
+    return allObjects
+      .filter { it.id != target.id }
+      .map { other -> computePairwiseGapBetween(target, other) }
+  }
+
+  fun computePairwiseGapBetween(
+    a: LayoutObject,
+    b: LayoutObject,
+  ): com.example.model.PairwiseGap {
+    val ax: Float
+    val bx: Float
+    val dx: Int
+    when {
+      a.rightIn <= b.xIn -> {
+        ax = a.rightIn.toFloat()
+        bx = b.xIn.toFloat()
+        dx = b.xIn - a.rightIn
+      }
+      b.rightIn <= a.xIn -> {
+        ax = a.xIn.toFloat()
+        bx = b.rightIn.toFloat()
+        dx = a.xIn - b.rightIn
+      }
+      else -> {
+        val midX = (max(a.xIn, b.xIn) + min(a.rightIn, b.rightIn)) / 2f
+        ax = midX
+        bx = midX
+        dx = 0
+      }
+    }
+
+    val ay: Float
+    val by: Float
+    val dy: Int
+    when {
+      a.bottomIn <= b.yIn -> {
+        ay = a.bottomIn.toFloat()
+        by = b.yIn.toFloat()
+        dy = b.yIn - a.bottomIn
+      }
+      b.bottomIn <= a.yIn -> {
+        ay = a.yIn.toFloat()
+        by = b.bottomIn.toFloat()
+        dy = a.yIn - b.bottomIn
+      }
+      else -> {
+        val midY = (max(a.yIn, b.yIn) + min(a.bottomIn, b.bottomIn)) / 2f
+        ay = midY
+        by = midY
+        dy = 0
+      }
+    }
+
+    val gapIn = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat()
+    return com.example.model.PairwiseGap(
+      idA = a.id,
+      idB = b.id,
+      nameA = a.name,
+      nameB = b.name,
+      gapIn = gapIn,
+      dxIn = dx,
+      dyIn = dy,
+      startX = ax,
+      startY = ay,
+      endX = bx,
+      endY = by,
+      isOverlapping = dx == 0 && dy == 0,
+    )
+  }
+
   fun computePairwiseGaps(selected: List<LayoutObject>): List<com.example.model.PairwiseGap> {
     if (selected.size < 2) return emptyList()
     val result = mutableListOf<com.example.model.PairwiseGap>()
     for (i in 0 until selected.size) {
       for (j in i + 1 until selected.size) {
-        val a = selected[i]
-        val b = selected[j]
-
-        val ax: Float
-        val bx: Float
-        val dx: Int
-        when {
-          a.rightIn <= b.xIn -> {
-            ax = a.rightIn.toFloat()
-            bx = b.xIn.toFloat()
-            dx = b.xIn - a.rightIn
-          }
-          b.rightIn <= a.xIn -> {
-            ax = a.xIn.toFloat()
-            bx = b.rightIn.toFloat()
-            dx = a.xIn - b.rightIn
-          }
-          else -> {
-            val midX = (max(a.xIn, b.xIn) + min(a.rightIn, b.rightIn)) / 2f
-            ax = midX
-            bx = midX
-            dx = 0
-          }
-        }
-
-        val ay: Float
-        val by: Float
-        val dy: Int
-        when {
-          a.bottomIn <= b.yIn -> {
-            ay = a.bottomIn.toFloat()
-            by = b.yIn.toFloat()
-            dy = b.yIn - a.bottomIn
-          }
-          b.bottomIn <= a.yIn -> {
-            ay = a.yIn.toFloat()
-            by = b.bottomIn.toFloat()
-            dy = a.yIn - b.bottomIn
-          }
-          else -> {
-            val midY = (max(a.yIn, b.yIn) + min(a.bottomIn, b.bottomIn)) / 2f
-            ay = midY
-            by = midY
-            dy = 0
-          }
-        }
-
-        val gapIn = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat()
-        result.add(
-          com.example.model.PairwiseGap(
-            idA = a.id,
-            idB = b.id,
-            nameA = a.name,
-            nameB = b.name,
-            gapIn = gapIn,
-            dxIn = dx,
-            dyIn = dy,
-            startX = ax,
-            startY = ay,
-            endX = bx,
-            endY = by,
-            isOverlapping = dx == 0 && dy == 0,
-          )
-        )
+        result.add(computePairwiseGapBetween(selected[i], selected[j]))
       }
     }
     return result

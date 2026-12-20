@@ -5,24 +5,33 @@
 **Architectural 2D Floor-Plan, 3D Cutaway & Cost-Sheet Studio for Android**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-E04F33.svg?style=for-the-badge)](LICENSE)
-[![Version](https://img.shields.io/badge/Version-v1.3.0-111111.svg?style=for-the-badge)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-v1.5.0-111111.svg?style=for-the-badge)](CHANGELOG.md)
 [![Android](https://img.shields.io/badge/Android-API%2024%2B-3DDC84.svg?style=for-the-badge&logo=android&logoColor=white)](app/build.gradle.kts)
 [![Kotlin](https://img.shields.io/badge/Kotlin-Compose%20%2B%20OpenGL%20ES%202.0-7F52FF.svg?style=for-the-badge&logo=kotlin&logoColor=white)](app/build.gradle.kts)
 [![APK Release](https://img.shields.io/badge/Workflow-Build%20%26%20Release%20APK-E04F33.svg?style=for-the-badge)](.github/workflows/build-apk.yml)
 
-Design shops, rooms, houses, offices, and kitchens **100% offline** with blueprint drafting accuracy, real-time 3D cutaway visualization, top-of-layout **Space View** & **Overall Space** clearance overlays, itemized **Price Shortlist** cost sheets exported as **PNG & PDF**, optional user-supplied **OpenRouter / Custom AI**, toggleable AES-256 encrypted backups, and industry-standard CAD export—**zero bundled APIs or credentials, 100% open source under the MIT License**.
+Design shops, rooms, houses, offices, and kitchens **privacy-first & offline** with crisp blueprint drafting accuracy, real-time 3D cutaway visualization, compact swipeable **Space View** / **Overall** / viewing mode overlays, itemized **Price Shortlist** cost sheets exported as **PNG & PDF**, optional user-supplied **OpenRouter / Custom AI** with a moveable realtime floating AI button, toggleable AES-256 encrypted local backups, `allowBackup="false"`, and industry-standard CAD export—**zero trackers, zero bundled APIs or credentials, 100% open source under the MIT License**.
 
 </div>
+
+---
+
+## Screenshots (v1.4.0–v1.5.0)
+
+| Projects Dashboard | 2D Floor Plan & Space Modes | 3D Cutaway & Clearances | Auto-Updates & Local Vault |
+| :---: | :---: | :---: | :---: |
+| ![Projects Dashboard](docs/screenshots/dashboard.jpg) | ![2D Workspace](docs/screenshots/editor_2d.jpg) | ![3D Cutaway](docs/screenshots/editor_3d.jpg) | ![About, Updates & Vault](docs/screenshots/vault_updates.jpg) |
+| *Floating `Projects / AI / More` bar, system theme & quick guides* | *2D drafting with live clearance overlays & shrinking viewport* | *Isometric 3D cutaway with roll-up shutter & live clearances* | *In-app APK auto-updater, SHA-256 verified installs & Auto-Backup* |
 
 ---
 
 ## Navigation & User Flow
 
 ```text
-[ Welcome Guide ] ──▶ [ Projects Dashboard ] ──(Tap Project)──▶ [ 2D / 3D / Split Workspace ]
-   (First Launch)       • Translucent Floating Nav Bar            • Top Header: Space View | Overall Space | Price Shortlist
-                        • All / Category Filter & Search          • Top-Right Hamburger Menu (≡)
-                        • Full Delete + Starter Recovery          • Double-Tap Object (2D/3D) ──▶ Maximized Edit Sheet
+[ 5-Page Welcome Setup ] ──▶ [ Projects Dashboard ] ──(Tap Project)──▶ [ 2D / 3D / Split Workspace ]
+  (Privacy + Preferences)     • Floating Nav Bar (low-radius)           • Row 2: [2D|3D|Split]  [Price Shortlist]
+                              • Optional AI Nudge (max 2x)              • Row 3: [Space View|Overall|Off|Nearest|To Endings|All]
+                              • Full Delete + Starter Recovery          • Moveable Realtime Floating AI Button (when configured)
 ```
 
 ---
@@ -31,17 +40,18 @@ Design shops, rooms, houses, offices, and kitchens **100% offline** with bluepri
 
 | Area | Highlights |
 | :--- | :--- |
-| **Welcome & Dashboard** | Architectural **Welcome Screen** on first launch; organize **Shop**, **Room**, **House**, **Office**, and **Kitchen** layouts with live mini-blueprint previews, total project cost badges, unrestricted deletion, and **Start with Starter Projects / Create New Project** recovery. |
-| **Adaptive Navigation** | Google Photos–style **translucent floating pill bottom bar** (`Projects`, `AI`, `Vault`, `More`) on the Dashboard; automatically transitions into a clean **top-right Hamburger Menu (`≡`)** inside the 2D/3D Workspace. |
-| **Locked 2D Precision Canvas** | Layout frame stays anchored (no accidental 1-finger panning) while supporting **2-finger pinch zoom** and `Fit` reset, dot-matrix & crosshair grid, magnetic snap guides, `1"` / `6"` snap toggle, Undo/Redo stack, and shutter handle resizing. |
-| **3D OpenGL ES 2.0** | Live cutaway architectural scale model with floor-plane shadows, edge outlines, orbit/pinch/pan gestures, 4 camera presets (`Isometric`, `Top-Down`, `Eye-Level`, `Entrance`), and **long-press + haptic vibration 3D dragging**. |
-| **Double-Tap Maximized Edit** | Single tap shows a compact inspector pill; **double-tapping any object in 2D or 3D** (or tapping Tune) opens a full-height Edit Sheet with Name, Unit Price, Finish Swatches, `W / D / H / Elev`, Rotate 90°, Copy, Delete, clearances, and `1"` Nudge pad. |
-| **Dual Space Controls** | Top-of-layout buttons for **Space View** (0 selected prompt, 1 selected = 4-way surrounding space, 2+ selected = pairwise object-to-object gaps in 2D & 3D) and **Overall Space** (entire layout clearances + Room Area, Occupied Area, Free Area & %, and Tightest Gap). |
-| **Price Shortlist & 2D Priced Sheet** | Select currency (`USD $`, `INR ₹`, `EUR €`, `GBP £`, `BDT ৳`, `JPY ¥`, or custom symbol), edit item unit prices inline, track grand totals, and export/share a **2D Layout with Full Price** as high-res **PNG** or **A4 PDF**. |
-| **Optional AI Architect** | Starts **100% Offline** with no bundled keys. Optionally add **OpenRouter Free** (`openrouter/free` + live `:free` model sync), **Groq**, **OpenAI**, **Together AI**, local **Ollama**, or any custom OpenAI-compatible URL with your own key. |
-| **Encrypted Vault** | Toggleable **AES-256-GCM + PBKDF2WithHmacSHA256** (`120,000` iterations) encryption with **4 backup methods**: Save File (SAF), Share File, Device Snapshot Vault, and Clipboard Copy/Paste. |
+| **Privacy-First Posture** | `android:allowBackup="false"` with explicit exclusions in `backup_rules.xml` & `data_extraction_rules.xml`. Zero analytics, zero trackers, zero bundled keys, and strictly opt-in network calls. |
+| **5-Page Welcome Setup** | Swipeable onboarding covering privacy guarantees, core features, live preference setup (**Unit**, **Currency + Auto-Detect**, **Theme**), **Auto-Backup**, and optional **AI** setup. |
+| **Dashboard & AI Nudge** | Organize **Shop**, **Room**, **House**, **Office**, and **Kitchen** layouts with live mini-blueprint previews, crisp low-radius cards, cost badges, and a dismissible optional AI setup card shown up to 2 times for fresh installs. |
+| **Compact Swipeable Header** | Single-row **`2D | 3D | Split` + `Price Shortlist`**, plus a unified compact swipeable **Viewing Options** bar (**Space View**, **Overall**, **Off**, **Nearest**, **To Endings**, **All**). |
+| **Streamlined Editor Menu** | Focused hamburger menu while editing—removes Navigation, Backup & Encryption, Space View/Mode toggles, Room Reset, and extra bottom buttons except **Quick Guides & Tips**. |
+| **Realtime Floating AI Button** | Moveable, removable bottom-right floating AI pill inside the working area showing live progress and elapsed seconds when an AI provider is added (restore anytime inside AI sheet). |
+| **11 Door & Opening Types** | Normal sideways In/Out doors, double swing, slider, double glass slider, roll-up shutter, glass shop door, bi-fold, and open archway with distinct 2D/3D/CAD symbols. |
+| **Double-Tap Gap Reveal** | **Double-tap any object** in 2D/3D to toggle spacing lines to other objects (even with the streamlined viewing modes). |
+| **Auto-Currency & Cost Sheets** | Detects local currency (Network ISO → SIM ISO → Locale) with manual **Auto-Detect** button; export **2D Priced Plan** as **PNG** or **A4 PDF**. |
+| **Vault, Auto-Backup & Updates** | Toggleable **AES-256-GCM** encryption, scheduled local **Auto-Backup** snapshots with retention limits, and built-in **GitHub Releases Auto-Updater** (download & self-install APKs). |
 | **CAD Software Export** | Export any project to **AutoCAD / LibreCAD 2D DXF (`AC1015`)**, **Wavefront 3D OBJ**, and **Vector SVG** with selectable physical scale (`in`, `cm`, `mm`, `m`). |
-| **About & Privacy** | Dedicated **About EasyDesign** sheet in Dashboard & Editor Menu detailing MIT license, offline privacy, and AI setup. |
+| **Crisp Studio UI** | Material 3 `AppShapes` tuned for architectural clarity with reduced corner radii (`4.dp–12.dp`) and **System / Light / Dark** themes. |
 
 ---
 
@@ -56,12 +66,13 @@ Design shops, rooms, houses, offices, and kitchens **100% offline** with bluepri
 
 ---
 
-## Installable APK & GitHub Releases
+## Installable APK & Smooth In-Place Updates
 
 Every push to `main`/`master`, tag push (`v*`), or manual dispatch runs [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml) to:
-1. Execute JVM unit tests (`GeometryEngineTest`).
-2. Build an **installable `.apk`** (signed automatically via `KEYSTORE_BASE64` release secrets when configured, or signed with a CI debug keystore otherwise).
-3. Upload `EasyDesign-v<version>.apk` both as a **GitHub Actions Artifact** and onto **GitHub Releases**.
+1. Restore the **shared signing keystore** (`secrets.KEYSTORE_BASE64` when set, otherwise `debug.keystore.base64` committed to the repo) so every new build has the **exact same SHA-256 certificate** and installs smoothly **right over existing EasyDesign installs** without uninstalling or losing saved projects.
+2. Execute the full JVM unit & Robolectric test suite (`./gradlew :app:testDebugUnitTest`).
+3. Build and upload both `EasyDesign-v<version>.apk` and `EasyDesign-latest.apk` as **GitHub Actions Artifacts** and on **GitHub Releases** (along with `versionCode`, `versionName`, and the certificate SHA-256 fingerprint).
+4. Inside EasyDesign (**About → App Updates**), enable auto-check to download new release APKs with progress and self-install in place.
 
 ---
 
@@ -84,13 +95,13 @@ Every push to `main`/`master`, tag push (`v*`), or manual dispatch runs [`.githu
 │   ├── model/                         # LayoutModels, AiModels, CurrencyOption, UnitFormat
 │   ├── ui/
 │   │   ├── EasyDesignApp.kt           # App state coordinator & modal hosts
-│   │   ├── welcome/                   # WelcomeScreen architectural onboarding
-│   │   ├── dashboard/                 # DashboardScreen + translucent floating pill nav bar
-│   │   ├── components/                # TopRightHamburgerDrawer (Editor navigation)
+│   │   ├── welcome/                   # 5-page privacy-first WelcomeScreen onboarding
+│   │   ├── dashboard/                 # DashboardScreen + low-radius floating nav bar + 2x AI nudge
+│   │   ├── components/                # TopRightHamburgerDrawer & FloatingAiBubble (draggable realtime pill)
 │   │   ├── canvas2d/                  # FloorPlan2DView (locked frame, 2-finger pinch zoom, double-tap)
 │   │   ├── view3d/                    # Room3DView & RoomGLRenderer (OpenGL ES 2.0 + 3D clearances)
-│   │   ├── panels/                    # Maximized Edit Sheet, Price Shortlist, Room Setup, AI, Vault, CAD
-│   │   └── theme/                     # Material 3 Light/Dark studio palettes & typography
+│   │   ├── panels/                    # Maximized Edit Sheet, Price Shortlist, Room Setup, AI, Vault, CAD, Guides
+│   │   └── theme/                     # Material 3 Light/Dark studio palettes, typography & crisp AppShapes
 │   └── viewmodel/
 │       └── EasyDesignViewModel.kt     # StateFlow state, Undo/Redo, spatial & pricing actions
 ├── CHANGELOG.md                       # Versioned release notes

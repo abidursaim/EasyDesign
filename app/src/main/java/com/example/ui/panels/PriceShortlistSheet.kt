@@ -66,8 +66,10 @@ fun PriceShortlistSheetContent(
   currency: CurrencyOption,
   customCurrencySymbol: String,
   activeCurrencySymbol: String,
+  detectedCurrencyInfo: String,
   unit: MeasurementUnit,
   onSelectCurrency: (CurrencyOption, String?) -> Unit,
+  onDetectDeviceCurrency: () -> Unit,
   onUpdateObjectPrice: (String, Double) -> Unit,
   onSavePricedPng: () -> Unit,
   onSharePricedPng: () -> Unit,
@@ -113,7 +115,24 @@ fun PriceShortlistSheetContent(
 
     // Currency selector row
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-      Text("Currency", style = MaterialTheme.typography.labelMedium)
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Text(
+          if (detectedCurrencyInfo.isNotBlank()) "Currency · Auto: $detectedCurrencyInfo"
+          else "Currency",
+          style = MaterialTheme.typography.labelMedium,
+          modifier = Modifier.weight(1f),
+        )
+        androidx.compose.material3.TextButton(
+          onClick = onDetectDeviceCurrency,
+          modifier = Modifier.testTag("detect_currency_button"),
+        ) {
+          Text("Auto-Detect", style = MaterialTheme.typography.labelSmall)
+        }
+      }
       Row(
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(6.dp),

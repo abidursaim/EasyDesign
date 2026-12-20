@@ -3,18 +3,25 @@ package com.example.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.data.AiClient
+import com.example.data.AppReleaseInfo
+import com.example.data.AppUpdater
 import com.example.data.BackupCrypto
 import com.example.data.BackupInspection
 import com.example.data.CadExporter
 import com.example.data.CadFormat
 import com.example.data.CadScaleUnit
+import com.example.data.CurrencyDetector
 import com.example.data.LayoutStorage
 import com.example.data.PricedLayoutExporter
+import com.example.data.UpdateConfig
+import com.example.data.UpdateState
 import com.example.domain.GeometryEngine
 import com.example.model.AiChatMessage
 import com.example.model.AiConfig
 import com.example.model.AppScreen
+import com.example.model.AutoBackupConfig
 import com.example.model.BackupSnapshotMeta
 import com.example.model.CameraPreset
 import com.example.model.ClearanceMode
@@ -32,10 +39,14 @@ import com.example.model.PairwiseGap
 import com.example.model.ProjectCategory
 import com.example.model.RoomConfig
 import com.example.model.ShutterConfig
+import com.example.model.ThemeMode
 import com.example.model.ViewMode
+import java.io.File
 import java.util.UUID
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -70,6 +81,15 @@ class EasyDesignViewModel(application: Application) : AndroidViewModel(applicati
   private val _isAiLoading = MutableStateFlow(false)
   val isAiLoading: StateFlow<Boolean> = _isAiLoading.asStateFlow()
 
+  private val _aiLiveStatus = MutableStateFlow<String?>(null)
+  val aiLiveStatus: StateFlow<String?> = _aiLiveStatus.asStateFlow()
+
+  private val _aiLiveElapsedSec = MutableStateFlow(0)
+  val aiLiveElapsedSec: StateFlow<Int> = _aiLiveElapsedSec.asStateFlow()
+
+  private val _shouldShowAiSuggestion = MutableStateFlow(false)
+  val shouldShowAiSuggestion: StateFlow<Boolean> = _shouldShowAiSuggestion.asStateFlow()
+
   private val _aiTestStatus = MutableStateFlow<String?>(null)
   val aiTestStatus: StateFlow<String?> = _aiTestStatus.asStateFlow()
 
@@ -82,8 +102,73 @@ class EasyDesignViewModel(application: Application) : AndroidViewModel(applicati
   private val _snapshots = MutableStateFlow(storage.listSnapshots())
   val snapshots: StateFlow<List<BackupSnapshotMeta>> = _snapshots.asStateFlow()
 
+  private val _autoBackupConfig = MutableStateFlow(storage.loadAutoBackupConfig())
+  val autoBackupConfig: StateFlow<AutoBackupConfig> = _autoBackupConfig.asStateFlow()
+
+  private val _updateConfig = MutableStateFlow(storage.loadUpdateConfig())
+  val updateConfig: StateFlow<UpdateConfig> = _updateConfig.asStateFlow()
+
+  private val _updateState = MutableStateFlow<UpdateState>(UpdateState.Idle)
+  val updateState: StateFlow<UpdateState> = _updateState.asStateFlow()
+
+  private var autoBackupJob: Job? = null
+  private var aiTimerJob: Job? = null
+
   private val undoStack = ArrayDeque<LayoutSnapshot>()
   private val redoStack = ArrayDeque<LayoutSnapshot>()
+
+  init {
+    val detected = CurrencyDetector.detectDeviceCurrency(application.applicationContext)
+    val detectedLabel = "${detected.isoCode} (${detected.customSymbol}) · ${detected.source}"
+    if (!storage.hasUserSelectedCurrency()) {
+      _state.update { current ->
+        current.copy(
+          currency = detected.option,
+          customCurrencySymbol = detected.customSymbol,
+          detectedCurrencyInfo = detectedLabel,
+        )
+      }
+    } else {
+      _state.update { it.copy(detectedCurrencyInfo = detectedLabel) }
+    }
+    val upd = _updateConfig.value
+    if (upd.autoCheckEnabled && upd.repoSlug.isNotBlank()) {
+      checkForAppUpdate(silent = true)
+    }
+    evaluateAiSuggestionForLaunch()
+  }
+
+  private fun evaluateAiSuggestionForLaunch() {
+    if (_aiConfig.value.isProviderSelected()) {
+      _shouldShowAiSuggestion.value = false
+      return
+    }
+    val shownCount = storage.getAiSuggestShownCount()
+    if (shownCount < 2) {
+      _shouldShowAiSuggestion.value = true
+    }
+  }
+
+  fun dismissAiSuggestion() {
+    _shouldShowAiSuggestion.value = false
+    storage.incrementAiSuggestShownCount()
+  }
+
+  fun markAiSuggestionShownOnce() {
+    if (_shouldShowAiSuggestion.value && !_aiConfig.value.isProviderSelected()) {
+      storage.incrementAiSuggestShownCount()
+      _shouldShowAiSuggestion.value = false
+    }
+  }
+
+  fun setShowFloatingAiButton(show: Boolean) {
+    mutateAndPersist(syncProjectTimestamp = false) {
+      it.copy(
+        showFloatingAiButton = show,
+        statusMessage = if (show) "Floating AI button restored" else "Floating AI button hidden (re-enable inside AI)",
+      )
+    }
+  }
 
   val clearancesMap: StateFlow<Map<String, ObjectClearances>> =
     _state
@@ -94,11 +179,47 @@ class EasyDesignViewModel(application: Application) : AndroidViewModel(applicati
         initialValue = GeometryEngine.computeAllClearances(_state.value.objects, _state.value.room),
       )
 
+  val wallEndingsMap: StateFlow<Map<String, ObjectClearances>> =
+    _state
+      .map { s -> s.objects.associate { it.id to GeometryEngine.computeWallEndings(it, s.room) } }
+      .stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = _state.value.objects.associate { it.id to GeometryEngine.computeWallEndings(it, _state.value.room) },
+      )
+
   val pairwiseGaps: StateFlow<List<PairwiseGap>> =
     _state
       .map { s ->
         val selected = s.objects.filter { it.id in s.spaceSelectedIds }
         GeometryEngine.computePairwiseGaps(selected)
+      }
+      .stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyList(),
+      )
+
+  val objectToOthersGaps: StateFlow<List<PairwiseGap>> =
+    _state
+      .map { s ->
+        val targetIds = s.revealedSpaceObjectIds
+        if (targetIds.isEmpty()) {
+          emptyList()
+        } else {
+          val seenPairs = mutableSetOf<Pair<String, String>>()
+          val out = mutableListOf<PairwiseGap>()
+          for (id in targetIds) {
+            val target = s.objects.find { it.id == id } ?: continue
+            for (gap in GeometryEngine.computeGapsToOthers(target, s.objects)) {
+              val key = if (gap.idA <= gap.idB) gap.idA to gap.idB else gap.idB to gap.idA
+              if (seenPairs.add(key)) {
+                out.add(gap)
+              }
+            }
+          }
+          out
+        }
       }
       .stateIn(
         scope = viewModelScope,
@@ -170,6 +291,9 @@ class EasyDesignViewModel(application: Application) : AndroidViewModel(applicati
           canRedo = redoStack.isNotEmpty(),
         )
       viewModelScope.launch(Dispatchers.IO) { storage.saveState(next) }
+      if (syncProjectTimestamp && next.projects.isNotEmpty()) {
+        maybeScheduleAutoBackup(next)
+      }
       next
     }
   }
@@ -516,6 +640,7 @@ class EasyDesignViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun setCurrency(currency: CurrencyOption, customSymbol: String? = null) {
+    storage.markUserSelectedCurrency()
     mutateAndPersist(syncProjectTimestamp = false) { current ->
       val nextSymbol =
         if (customSymbol != null) customSymbol.take(4)
@@ -523,6 +648,20 @@ class EasyDesignViewModel(application: Application) : AndroidViewModel(applicati
       current.copy(
         currency = currency,
         customCurrencySymbol = nextSymbol,
+      )
+    }
+  }
+
+  fun detectAndApplyDeviceCurrency() {
+    val detected = CurrencyDetector.detectDeviceCurrency(getApplication())
+    val detectedLabel = "${detected.isoCode} (${detected.customSymbol}) · ${detected.source}"
+    storage.markUserSelectedCurrency()
+    mutateAndPersist(syncProjectTimestamp = false) { current ->
+      current.copy(
+        currency = detected.option,
+        customCurrencySymbol = detected.customSymbol,
+        detectedCurrencyInfo = detectedLabel,
+        statusMessage = "Currency set to ${detected.isoCode} (${detected.customSymbol}) via ${detected.source}",
       )
     }
   }
@@ -549,16 +688,61 @@ class EasyDesignViewModel(application: Application) : AndroidViewModel(applicati
     }
   }
 
+  fun toggleRevealSpacesForObject(id: String) {
+    _state.update { current ->
+      if (current.objects.none { it.id == id }) return@update current
+      val nextRevealed =
+        if (id in current.revealedSpaceObjectIds) current.revealedSpaceObjectIds - id
+        else current.revealedSpaceObjectIds + id
+      current.copy(
+        selectedObjectId = id,
+        revealedSpaceObjectIds = nextRevealed,
+        hasInteracted = true,
+      )
+    }
+  }
+
+  fun clearRevealedSpaces() {
+    _state.update { it.copy(revealedSpaceObjectIds = emptySet()) }
+  }
+
   fun setViewMode(mode: ViewMode) {
     mutateAndPersist(syncProjectTimestamp = false) { it.copy(viewMode = mode, hasInteracted = true) }
   }
 
   fun setClearanceMode(mode: ClearanceMode) {
-    mutateAndPersist(syncProjectTimestamp = false) { it.copy(clearanceMode = mode) }
+    mutateAndPersist(syncProjectTimestamp = false) { current ->
+      current.copy(
+        clearanceMode = mode,
+        isSpaceViewActive = if (mode != ClearanceMode.OFF) false else current.isSpaceViewActive,
+        isOverallSpaceActive = if (mode != ClearanceMode.OFF) false else current.isOverallSpaceActive,
+        revealedSpaceObjectIds = if (mode == ClearanceMode.OFF) emptySet() else current.revealedSpaceObjectIds,
+      )
+    }
+  }
+
+  fun setThemeMode(mode: ThemeMode) {
+    mutateAndPersist(syncProjectTimestamp = false) {
+      it.copy(
+        themeMode = mode,
+        isDarkTheme = mode == ThemeMode.DARK,
+        statusMessage = "Theme: ${mode.label}",
+      )
+    }
   }
 
   fun toggleTheme() {
-    mutateAndPersist(syncProjectTimestamp = false) { it.copy(isDarkTheme = !it.isDarkTheme) }
+    val nextMode =
+      when (_state.value.themeMode) {
+        ThemeMode.SYSTEM -> ThemeMode.LIGHT
+        ThemeMode.LIGHT -> ThemeMode.DARK
+        ThemeMode.DARK -> ThemeMode.SYSTEM
+      }
+    setThemeMode(nextMode)
+  }
+
+  fun dismissGuideBanner() {
+    mutateAndPersist(syncProjectTimestamp = false) { it.copy(dismissedGuideBanner = true) }
   }
 
   fun dismissOnboardingHint() {
@@ -908,6 +1092,102 @@ class EasyDesignViewModel(application: Application) : AndroidViewModel(applicati
     storage.saveEncryptionDefault(enabled)
   }
 
+  fun setAutoBackupEnabled(enabled: Boolean) {
+    val updated = _autoBackupConfig.value.copy(enabled = enabled)
+    _autoBackupConfig.value = updated
+    storage.saveAutoBackupConfig(updated)
+    if (enabled && _state.value.projects.isNotEmpty()) {
+      runAutoBackupNow(silent = true)
+    }
+    showMessage(if (enabled) "Auto-backup enabled" else "Auto-backup paused")
+  }
+
+  fun setAutoBackupInterval(minutes: Int) {
+    val updated = _autoBackupConfig.value.copy(intervalMinutes = minutes)
+    _autoBackupConfig.value = updated
+    storage.saveAutoBackupConfig(updated)
+  }
+
+  fun setAutoBackupKeepMax(count: Int) {
+    val safeCount = count.coerceIn(3, 50)
+    val updated = _autoBackupConfig.value.copy(keepMaxCount = safeCount)
+    _autoBackupConfig.value = updated
+    storage.saveAutoBackupConfig(updated)
+    viewModelScope.launch(Dispatchers.IO) {
+      storage.pruneAutoSnapshots(safeCount)
+      _snapshots.value = storage.listSnapshots()
+    }
+  }
+
+  fun runAutoBackupNow(silent: Boolean = false) {
+    val snapshotState = syncActiveProjectInList(_state.value)
+    if (snapshotState.projects.isEmpty()) {
+      if (!silent) showMessage("Create a project first to run auto-backup")
+      return
+    }
+    val cfg = _autoBackupConfig.value
+    viewModelScope.launch(Dispatchers.IO) {
+      runCatching {
+        val plainJson = storage.serializeToJson(snapshotState, includeUiPrefs = false)
+        val packed =
+          BackupCrypto.packBackup(
+            plainPayloadJson = plainJson,
+            encrypt = false,
+            passphrase = "",
+            projectCount = snapshotState.projects.size,
+          )
+        val label = "Auto-Backup (${snapshotState.projects.size} projects)"
+        storage.saveSnapshot(label = label, packedBackupText = packed, isAuto = true)
+        storage.pruneAutoSnapshots(cfg.keepMaxCount)
+        val nextCfg = _autoBackupConfig.value.copy(lastBackupMillis = System.currentTimeMillis())
+        _autoBackupConfig.value = nextCfg
+        storage.saveAutoBackupConfig(nextCfg)
+        _snapshots.value = storage.listSnapshots()
+      }.onSuccess {
+        if (!silent) showMessage("Auto-backup saved locally")
+      }.onFailure { err ->
+        if (!silent) showMessage("Auto-backup failed: ${err.message}")
+      }
+    }
+  }
+
+  private fun maybeScheduleAutoBackup(latestState: EasyDesignState) {
+    val cfg = _autoBackupConfig.value
+    if (!cfg.enabled || latestState.projects.isEmpty()) return
+    val now = System.currentTimeMillis()
+    val minIntervalMs = cfg.intervalMinutes.coerceAtLeast(0) * 60_000L
+    if (minIntervalMs > 0L && (now - cfg.lastBackupMillis) < minIntervalMs) {
+      return
+    }
+    autoBackupJob?.cancel()
+    autoBackupJob =
+      viewModelScope.launch(Dispatchers.IO) {
+        // Debounce rapid edits (e.g., typing dimensions or nudging objects)
+        delay(2_500L)
+        val curCfg = _autoBackupConfig.value
+        if (!curCfg.enabled) return@launch
+        val freshState = syncActiveProjectInList(_state.value)
+        if (freshState.projects.isEmpty()) return@launch
+        runCatching {
+          val plainJson = storage.serializeToJson(freshState, includeUiPrefs = false)
+          val packed =
+            BackupCrypto.packBackup(
+              plainPayloadJson = plainJson,
+              encrypt = false,
+              passphrase = "",
+              projectCount = freshState.projects.size,
+            )
+          val label = "Auto-Backup (${freshState.projects.size} projects)"
+          storage.saveSnapshot(label = label, packedBackupText = packed, isAuto = true)
+          storage.pruneAutoSnapshots(curCfg.keepMaxCount)
+          val nextCfg = curCfg.copy(lastBackupMillis = System.currentTimeMillis())
+          _autoBackupConfig.value = nextCfg
+          storage.saveAutoBackupConfig(nextCfg)
+          _snapshots.value = storage.listSnapshots()
+        }
+      }
+  }
+
   fun buildBackupPayload(
     encrypt: Boolean,
     passphrase: String,
@@ -959,6 +1239,7 @@ class EasyDesignViewModel(application: Application) : AndroidViewModel(applicati
         parsed.copy(
           currentScreen = current.currentScreen,
           viewMode = current.viewMode,
+          themeMode = current.themeMode,
           isDarkTheme = current.isDarkTheme,
           hasInteracted = true,
           statusMessage = "Restored ${parsed.projects.size} projects",
@@ -1006,8 +1287,10 @@ class EasyDesignViewModel(application: Application) : AndroidViewModel(applicati
       return
     }
     _aiConfig.value = config
+    _shouldShowAiSuggestion.value = false
     _aiTestStatus.value = "OK: Saved ${config.providerType.label} (${config.modelId.ifBlank { "default" }})"
     storage.saveAiConfig(config)
+    mutateAndPersist(syncProjectTimestamp = false) { it.copy(showFloatingAiButton = true) }
   }
 
   fun removeAiProvider() {
@@ -1088,10 +1371,33 @@ class EasyDesignViewModel(application: Application) : AndroidViewModel(applicati
     val userMsg = AiChatMessage(isUser = true, text = clean)
     _aiMessages.value = _aiMessages.value + userMsg
     _isAiLoading.value = true
+    _aiLiveElapsedSec.value = 0
+    _aiLiveStatus.value = "Starting ${currentCfg.providerType.label}..."
+    aiTimerJob?.cancel()
+    aiTimerJob =
+      viewModelScope.launch {
+        while (_isAiLoading.value) {
+          delay(1_000L)
+          if (_isAiLoading.value) _aiLiveElapsedSec.value += 1
+        }
+      }
 
     viewModelScope.launch {
-      val res = AiClient.generateLayoutAdvice(currentCfg, clean, proj, current.measurementUnit)
+      val res =
+        AiClient.generateLayoutAdvice(
+          config = currentCfg,
+          userPrompt = clean,
+          project = proj,
+          unit = current.measurementUnit,
+          onProgress = { stage -> _aiLiveStatus.value = stage },
+        )
       _isAiLoading.value = false
+      aiTimerJob?.cancel()
+      _aiLiveStatus.value =
+        res.fold(
+          onSuccess = { "Done · ${it.suggestedObjects?.size ?: 0} items" },
+          onFailure = { "Error · Tap to view" },
+        )
       val replyMsg =
         res.fold(
           onSuccess = { layoutResp ->
@@ -1181,6 +1487,114 @@ class EasyDesignViewModel(application: Application) : AndroidViewModel(applicati
         isOverallSpaceActive = false,
         statusMessage = "Created AI project: ${newProj.name}",
       )
+    }
+  }
+
+  // --- In-App Auto-Update (GitHub Releases APK Download & Self-Install) ---
+
+  fun setAutoCheckUpdates(enabled: Boolean) {
+    val updated = _updateConfig.value.copy(autoCheckEnabled = enabled)
+    _updateConfig.value = updated
+    storage.saveUpdateConfig(updated)
+  }
+
+  fun setUpdateRepoSlug(rawSlug: String) {
+    val normalized = AppUpdater.normalizeRepoSlug(rawSlug)
+    val clean = if (normalized.isNotEmpty()) normalized else rawSlug.trim()
+    val updated = _updateConfig.value.copy(repoSlug = clean)
+    _updateConfig.value = updated
+    storage.saveUpdateConfig(updated)
+    if (normalized.isNotEmpty()) {
+      showMessage("Update repository saved: $normalized")
+    } else if (clean.isNotEmpty()) {
+      showMessage("Use format owner/repo (e.g. username/EasyDesign)")
+    }
+  }
+
+  fun checkForAppUpdate(silent: Boolean = false) {
+    val repo = AppUpdater.normalizeRepoSlug(_updateConfig.value.repoSlug)
+    if (repo.isEmpty()) {
+      if (!silent) {
+        _updateState.value =
+          UpdateState.Error("Set your GitHub repository (owner/repo) under About -> App Updates first.")
+      }
+      return
+    }
+    if (!silent) {
+      _updateState.value = UpdateState.Checking
+    }
+    viewModelScope.launch {
+      val result = AppUpdater.checkLatestRelease(repo, BuildConfig.VERSION_NAME)
+      result.fold(
+        onSuccess = { release ->
+          if (release != null) {
+            _updateState.value = UpdateState.UpdateAvailable(release)
+          } else if (!silent) {
+            _updateState.value = UpdateState.UpToDate(BuildConfig.VERSION_NAME)
+          }
+        },
+        onFailure = { err ->
+          if (!silent) {
+            _updateState.value = UpdateState.Error(err.message ?: "Update check failed")
+          }
+        },
+      )
+    }
+  }
+
+  fun downloadAndInstallUpdate(release: AppReleaseInfo) {
+    if (_updateState.value is UpdateState.Downloading) return
+    _updateState.value = UpdateState.Downloading(release, 0L, release.apkSizeBytes)
+    viewModelScope.launch {
+      val ctx = getApplication<Application>().applicationContext
+      val res =
+        AppUpdater.downloadApk(
+          context = ctx,
+          release = release,
+          onProgress = { downloaded, total ->
+            _updateState.value = UpdateState.Downloading(release, downloaded, total)
+          },
+        )
+      res.fold(
+        onSuccess = { apkFile ->
+          if (AppUpdater.canInstallPackages(ctx)) {
+            _updateState.value = UpdateState.ReadyToInstall(release, apkFile.absolutePath)
+            AppUpdater.launchApkInstaller(ctx, apkFile).onFailure { err ->
+              _updateState.value =
+                UpdateState.Error("Installer failed to open: ${err.message}")
+            }
+          } else {
+            _updateState.value = UpdateState.NeedsInstallPermission(release, apkFile.absolutePath)
+          }
+        },
+        onFailure = { err ->
+          _updateState.value = UpdateState.Error(err.message ?: "APK download failed")
+        },
+      )
+    }
+  }
+
+  fun retryInstallApk(release: AppReleaseInfo, apkPath: String) {
+    val ctx = getApplication<Application>().applicationContext
+    val apkFile = File(apkPath)
+    if (!apkFile.exists()) {
+      downloadAndInstallUpdate(release)
+      return
+    }
+    if (!AppUpdater.canInstallPackages(ctx)) {
+      AppUpdater.openInstallPermissionSettings(ctx)
+      _updateState.value = UpdateState.NeedsInstallPermission(release, apkPath)
+      return
+    }
+    _updateState.value = UpdateState.ReadyToInstall(release, apkPath)
+    AppUpdater.launchApkInstaller(ctx, apkFile).onFailure { err ->
+      _updateState.value = UpdateState.Error("Installer failed to open: ${err.message}")
+    }
+  }
+
+  fun dismissUpdateState() {
+    if (_updateState.value !is UpdateState.Downloading) {
+      _updateState.value = UpdateState.Idle
     }
   }
 }

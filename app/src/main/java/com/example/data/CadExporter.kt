@@ -299,10 +299,14 @@ object CadExporter {
     sb.append("""  <g transform="translate($pad,$pad)">""").append('\n')
     sb.append("""    <rect x="0" y="0" width="$rw" height="$rl" fill="#FFFFFF" stroke="#111111" stroke-width="2"/>""").append('\n')
 
-    // Shutter opening indicator
+    // Shutter / Door opening indicator
     val sh = project.shutter
     val (sx1, sy1, sx2, sy2) = shutterLineCoords(sh, rw, rl)
-    sb.append("""    <line x1="$sx1" y1="$sy1" x2="$sx2" y2="$sy2" stroke="#D97706" stroke-width="3"/>""").append('\n')
+    val dashAttrSh = if (sh.swingType == DoorSwingType.ARCHWAY) """ stroke-dasharray="4,3"""" else ""
+    sb.append("""    <line x1="$sx1" y1="$sy1" x2="$sx2" y2="$sy2" stroke="#D97706" stroke-width="3"$dashAttrSh/>""").append('\n')
+    val smx = (sx1 + sx2) / 2f
+    val smy = (sy1 + sy2) / 2f + if (sh.wall == WallSide.BACK) -4f else 6f
+    sb.append("""    <text x="${fmt(smx)}" y="${fmt(smy)}" font-family="sans-serif" font-size="3.6" text-anchor="middle" fill="#D97706">${escapeXml(sh.swingType.shortLabel)}</text>""").append('\n')
 
     // Objects
     for (obj in project.objects) {

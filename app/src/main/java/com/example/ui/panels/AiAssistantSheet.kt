@@ -90,8 +90,13 @@ fun AiAssistantSheetContent(
   onApplyToActive: (List<LayoutObject>, RoomConfig?) -> Unit,
   onCreateNewProject: (String?, ProjectCategory, List<LayoutObject>, RoomConfig?) -> Unit,
   onClose: () -> Unit,
+  initialTab: Int = 0,
+  aiLiveStatus: String? = null,
+  aiLiveElapsedSec: Int = 0,
+  showFloatingAiButton: Boolean = true,
+  onToggleFloatingAiButton: (Boolean) -> Unit = {},
 ) {
-  var selectedTab by remember { mutableIntStateOf(0) }
+  var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
 
   Column(modifier = Modifier.fillMaxWidth().heightIn(min = 420.dp, max = 650.dp)) {
     Row(
@@ -153,6 +158,10 @@ fun AiAssistantSheetContent(
           aiConfig = aiConfig,
           messages = messages,
           isLoading = isLoading,
+          aiLiveStatus = aiLiveStatus,
+          aiLiveElapsedSec = aiLiveElapsedSec,
+          showFloatingAiButton = showFloatingAiButton,
+          onToggleFloatingAiButton = onToggleFloatingAiButton,
           onSendPrompt = onSendPrompt,
           onOpenProviderTab = { selectedTab = 1 },
           onOpenManualTab = { selectedTab = 2 },
@@ -166,6 +175,7 @@ fun AiAssistantSheetContent(
           isLoading = isLoading,
           testStatus = testStatus,
           onUpdateConfig = onUpdateConfig,
+          onSavedNavigateToPrompt = { selectedTab = 0 },
           onRemoveProvider = onRemoveProvider,
           onTestConnection = onTestConnection,
           onRefreshFreeModels = onRefreshFreeModels,
@@ -195,6 +205,10 @@ private fun AiChatTab(
   aiConfig: AiConfig,
   messages: List<AiChatMessage>,
   isLoading: Boolean,
+  aiLiveStatus: String?,
+  aiLiveElapsedSec: Int,
+  showFloatingAiButton: Boolean,
+  onToggleFloatingAiButton: (Boolean) -> Unit,
   onSendPrompt: (String) -> Unit,
   onOpenProviderTab: () -> Unit,
   onOpenManualTab: () -> Unit,
@@ -211,14 +225,14 @@ private fun AiChatTab(
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(10.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         modifier = Modifier.fillMaxWidth(),
       ) {
         Column(
-          modifier = Modifier.padding(16.dp),
-          verticalArrangement = Arrangement.spacedBy(10.dp),
+          modifier = Modifier.padding(14.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -231,12 +245,12 @@ private fun AiChatTab(
               modifier = Modifier.size(22.dp),
             )
             Text(
-              "Offline-First · No AI Key Bundled",
+              "Privacy-First · No AI Key Bundled",
               style = MaterialTheme.typography.titleMedium,
             )
           }
           Text(
-            "EasyDesign works 100% offline with zero accounts, zero bundled APIs, and zero remote credentials. All 2D/3D drafting, Space View clearances, Price Shortlist, PNG/PDF & CAD exports stay private on your device.",
+            "EasyDesign works 100% offline with zero accounts, zero bundled APIs, zero trackers, and zero remote credentials. All 2D/3D drafting, Space View clearances, Price Shortlist, PNG/PDF & CAD exports stay private on your device.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -250,7 +264,7 @@ private fun AiChatTab(
 
       Button(
         onClick = onOpenProviderTab,
-        shape = RoundedCornerShape(50),
+        shape = RoundedCornerShape(10.dp),
         colors = ButtonDefaults.buttonColors(containerColor = VermilionAccent),
         modifier = Modifier.fillMaxWidth().height(50.dp).testTag("ai_add_provider_button"),
       ) {
@@ -261,7 +275,7 @@ private fun AiChatTab(
 
       OutlinedButton(
         onClick = onOpenManualTab,
-        shape = RoundedCornerShape(50),
+        shape = RoundedCornerShape(10.dp),
         modifier = Modifier.fillMaxWidth().height(48.dp).testTag("ai_open_manual_button"),
       ) {
         Icon(Icons.Default.MenuBook, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -284,7 +298,7 @@ private fun AiChatTab(
     ) {
       Surface(
         onClick = onOpenProviderTab,
-        shape = RoundedCornerShape(50),
+        shape = RoundedCornerShape(8.dp),
         color = MaterialTheme.colorScheme.surfaceVariant,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
       ) {
@@ -306,9 +320,17 @@ private fun AiChatTab(
         }
       }
       if (!hasUsableConfig) {
-        OutlinedButton(onClick = onOpenManualTab, shape = RoundedCornerShape(50)) {
+        OutlinedButton(onClick = onOpenManualTab, shape = RoundedCornerShape(8.dp)) {
           Text("Key Guide", style = MaterialTheme.typography.labelSmall)
         }
+      } else {
+        FilterChip(
+          selected = showFloatingAiButton,
+          onClick = { onToggleFloatingAiButton(!showFloatingAiButton) },
+          label = { Text(if (showFloatingAiButton) "Bubble On" else "Show Bubble", style = MaterialTheme.typography.labelSmall) },
+          shape = RoundedCornerShape(8.dp),
+          modifier = Modifier.testTag("toggle_floating_ai_chip"),
+        )
       }
     }
 
@@ -466,9 +488,9 @@ private fun AiChatTab(
       }
       if (isLoading) {
         Surface(
-          shape = RoundedCornerShape(14.dp),
+          shape = RoundedCornerShape(10.dp),
           color = MaterialTheme.colorScheme.surfaceVariant,
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+          border = BorderStroke(1.dp, VermilionAccent.copy(alpha = 0.5f)),
           modifier = Modifier.fillMaxWidth(),
         ) {
           Row(
@@ -477,11 +499,19 @@ private fun AiChatTab(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
           ) {
             CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = VermilionAccent)
-            Text(
-              "Generating layout with ${aiConfig.providerType.label}...",
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Column {
+              Text(
+                aiLiveStatus?.ifBlank { "Working with ${aiConfig.providerType.label}..." }
+                  ?: "Working with ${aiConfig.providerType.label}...",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+              )
+              Text(
+                "Elapsed ${aiLiveElapsedSec}s · Real-time status",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
           }
         }
       }
@@ -539,6 +569,7 @@ private fun AiProviderSettingsTab(
   isLoading: Boolean,
   testStatus: String?,
   onUpdateConfig: (AiConfig) -> Unit,
+  onSavedNavigateToPrompt: () -> Unit,
   onRemoveProvider: () -> Unit,
   onTestConnection: () -> Unit,
   onRefreshFreeModels: () -> Unit,
@@ -546,19 +577,22 @@ private fun AiProviderSettingsTab(
 ) {
   val initialProvider =
     if (aiConfig.isProviderSelected()) aiConfig.providerType else AiProviderType.OPENROUTER_FREE
-  var provider by remember(aiConfig) { mutableStateOf(initialProvider) }
-  var baseUrl by remember(aiConfig) {
+  var provider by remember(aiConfig.providerType) { mutableStateOf(initialProvider) }
+  var baseUrl by remember(aiConfig.providerType, aiConfig.baseUrl) {
     mutableStateOf(
       if (aiConfig.isProviderSelected()) aiConfig.baseUrl else initialProvider.defaultBaseUrl
     )
   }
-  var modelId by remember(aiConfig) {
+  var modelId by remember(aiConfig.providerType, aiConfig.modelId) {
     mutableStateOf(
       if (aiConfig.isProviderSelected()) aiConfig.modelId else initialProvider.defaultModel
     )
   }
-  var apiKey by remember(aiConfig) { mutableStateOf(aiConfig.customApiKey) }
+  // Never display a previously saved API key back inside the text field
+  var apiKey by remember { mutableStateOf("") }
   var showKey by remember { mutableStateOf(false) }
+  val hasStoredKeyForProvider =
+    aiConfig.isProviderSelected() && provider == aiConfig.providerType && aiConfig.customApiKey.isNotEmpty()
 
   Column(
     modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -665,6 +699,11 @@ private fun AiProviderSettingsTab(
           else "${provider.label} API Key"
         )
       },
+      placeholder = {
+        if (hasStoredKeyForProvider) {
+          Text("Key saved locally — paste new to replace")
+        }
+      },
       singleLine = true,
       visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
       trailingIcon = {
@@ -678,20 +717,35 @@ private fun AiProviderSettingsTab(
       modifier = Modifier.fillMaxWidth().testTag("ai_api_key_input"),
     )
 
+    if (hasStoredKeyForProvider) {
+      Text(
+        "API key stored privately on device. Input clears automatically after saving.",
+        style = MaterialTheme.typography.bodySmall,
+        color = ClearanceGreen,
+        modifier = Modifier.testTag("ai_key_saved_hint"),
+      )
+    }
+
     Row(
       modifier = Modifier.fillMaxWidth(),
       horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       Button(
         onClick = {
+          val resolvedKey =
+            apiKey.trim().ifEmpty {
+              if (provider == aiConfig.providerType) aiConfig.customApiKey else ""
+            }
           onUpdateConfig(
             AiConfig(
               providerType = provider,
               baseUrl = baseUrl.trim(),
               modelId = modelId.trim(),
-              customApiKey = apiKey.trim(),
+              customApiKey = resolvedKey,
             )
           )
+          apiKey = ""
+          onSavedNavigateToPrompt()
         },
         modifier = Modifier.weight(1f).testTag("ai_save_config_button"),
       ) {
@@ -699,14 +753,19 @@ private fun AiProviderSettingsTab(
       }
       OutlinedButton(
         onClick = {
+          val resolvedKey =
+            apiKey.trim().ifEmpty {
+              if (provider == aiConfig.providerType) aiConfig.customApiKey else ""
+            }
           onUpdateConfig(
             AiConfig(
               providerType = provider,
               baseUrl = baseUrl.trim(),
               modelId = modelId.trim(),
-              customApiKey = apiKey.trim(),
+              customApiKey = resolvedKey,
             )
           )
+          apiKey = ""
           onTestConnection()
         },
         enabled = !isLoading,

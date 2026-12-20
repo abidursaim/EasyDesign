@@ -30,26 +30,34 @@ jobs:
       - name: Ensure Gradle wrapper is executable
         run: chmod +x gradlew
 
-      - name: Ensure CI debug keystore exists when release keystore secret is absent
+      - name: Restore consistent debug keystore (guarantees in-place updates)
         run: |
           if [ ! -f debug.keystore ]; then
-            keytool -genkey -v -keystore debug.keystore \
-              -storepass android -alias androiddebugkey -keypass android \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
+            if [ -f debug.keystore.base64 ]; then
+              echo "Restoring shared debug.keystore from debug.keystore.base64 for consistent update signatures..."
+              base64 -d debug.keystore.base64 > debug.keystore
+            else
+              echo "::warning::debug.keystore.base64 not found; generating ephemeral keystore (may conflict when updating existing installs)."
+              keytool -genkey -v -keystore debug.keystore \
+                -storepass android -alias androiddebugkey -keypass android \
+                -keyalg RSA -keysize 2048 -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+            fi
           fi
 
-      - name: Run JVM unit tests
-        run: ./gradlew :app:testDebugUnitTest --tests "com.example.GeometryEngineTest"
+      - name: Run full unit & Robolectric test suite
+        run: ./gradlew :app:testDebugUnitTest
 
-      - name: Extract app version
+      - name: Extract app version metadata
         id: meta
         run: |
           VERSION_NAME=$(grep -E 'versionName\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          VERSION_CODE=$(grep -E 'versionCode\s*=' app/build.gradle.kts | head -n1 | sed -E 's/[^0-9]*([0-9]+).*/\1/')
           echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
           echo "tag_name=v${VERSION_NAME}" >> "$GITHUB_OUTPUT"
 
-      - name: Build installable APK (Release if keystore secret set, else Debug)
+      - name: Build consistently signed installable APK
         id: build_apk
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -58,14 +66,27 @@ jobs:
         run: |
           mkdir -p release-apks
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "Signing release APK with repository KEYSTORE_BASE64 secret..."
             echo "$KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
             export KEYSTORE_PATH="${{ github.workspace }}/my-upload-key.jks"
             ./gradlew assembleRelease
-            cp app/build/outputs/apk/release/app-release.apk "release-apks/EasyDesign-v${{ steps.meta.outputs.version_name }}-release.apk"
+            APK_SRC="app/build/outputs/apk/release/app-release.apk"
+            APK_NAME="EasyDesign-v${{ steps.meta.outputs.version_name }}-release.apk"
+            CERT_INFO=$(keytool -list -v -keystore my-upload-key.jks -storepass "$STORE_PASSWORD" -alias upload 2>/dev/null | grep "SHA256:" | head -n1 | xargs || true)
+            SIGN_MODE="Release Keystore"
           else
+            echo "Signing installable APK with shared debug.keystore so it updates cleanly over existing installs..."
             ./gradlew assembleDebug
-            cp app/build/outputs/apk/debug/app-debug.apk "release-apks/EasyDesign-v${{ steps.meta.outputs.version_name }}.apk"
+            APK_SRC="app/build/outputs/apk/debug/app-debug.apk"
+            APK_NAME="EasyDesign-v${{ steps.meta.outputs.version_name }}.apk"
+            CERT_INFO=$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey 2>/dev/null | grep "SHA256:" | head -n1 | xargs || true)
+            SIGN_MODE="Shared Debug Keystore (in-place update compatible)"
           fi
+          cp "$APK_SRC" "release-apks/${APK_NAME}"
+          cp "$APK_SRC" "release-apks/EasyDesign-latest.apk"
+          echo "apk_name=${APK_NAME}" >> "$GITHUB_OUTPUT"
+          echo "sign_mode=${SIGN_MODE}" >> "$GITHUB_OUTPUT"
+          echo "cert_sha256=${CERT_INFO}" >> "$GITHUB_OUTPUT"
           ls -lh release-apks/
 
       - name: Upload APK build artifact
@@ -79,6 +100,13 @@ jobs:
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || steps.meta.outputs.tag_name }}
           name: EasyDesign ${{ steps.meta.outputs.tag_name }}
+          body: |
+            ## EasyDesign ${{ steps.meta.outputs.tag_name }} (versionCode `${{ steps.meta.outputs.version_code }}`)
+
+            - **Direct APK:** `${{ steps.build_apk.outputs.apk_name }}` (or `EasyDesign-latest.apk`)
+            - **Signing:** ${{ steps.build_apk.outputs.sign_mode }}
+            - **Certificate:** `${{ steps.build_apk.outputs.cert_sha256 }}`
+            - **Update Compatibility:** Installs cleanly over previous EasyDesign builds signed with the same keystore (keeps all local projects & vault snapshots intact).
           files: release-apks/*.apk
           generate_release_notes: true
           make_latest: true

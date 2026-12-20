@@ -5,6 +5,7 @@ import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import com.example.model.CameraPreset
 import com.example.model.ClearanceGap
+import com.example.model.ClearanceMode
 import com.example.model.DoorSwingType
 import com.example.model.EasyDesignState
 import com.example.model.LayoutObject
@@ -30,7 +31,9 @@ class RoomGLRenderer(
 
   @Volatile var state: EasyDesignState = EasyDesignState()
   @Volatile var clearancesMap: Map<String, ObjectClearances> = emptyMap()
+  @Volatile var wallEndingsMap: Map<String, ObjectClearances> = emptyMap()
   @Volatile var pairwiseGaps: List<PairwiseGap> = emptyList()
+  @Volatile var objectToOthersGaps: List<PairwiseGap> = emptyList()
 
   // Orbit camera parameters (in feet, 1 unit = 12 inches)
   @Volatile var azimuthDeg: Float = 38f
@@ -259,7 +262,7 @@ class RoomGLRenderer(
       drawBox(cx = ox, cy = cy, cz = oz, sx = sx, sy = sy, sz = sz, fillColor = fill, edgeColor = edge, lit = true, drawEdges = true)
     }
 
-    // 3b. Space View & Overall Space 3D laser gap lines
+    // 3b. Space View / Overall Space / Double-Tap Revealed Spaces / Clearance Mode 3D laser gap lines
     if (current.isSpaceViewActive) {
       if (current.spaceSelectedIds.size == 1) {
         clearancesMap[current.spaceSelectedIds.first()]?.let { single ->
@@ -270,6 +273,28 @@ class RoomGLRenderer(
       }
     } else if (current.isOverallSpaceActive && clearancesMap.isNotEmpty()) {
       drawClearances3D(clearancesMap.values, room)
+    } else {
+      if (objectToOthersGaps.isNotEmpty() && current.clearanceMode != ClearanceMode.TO_WALLS) {
+        drawPairwiseGaps3D(objectToOthersGaps, room)
+      }
+      when (current.clearanceMode) {
+        ClearanceMode.OFF -> Unit
+        ClearanceMode.SELECTED -> {
+          val selId = current.selectedObjectId
+          if (selId != null && selId !in current.revealedSpaceObjectIds) {
+            clearancesMap[selId]?.let { drawClearances3D(listOf(it), room) }
+          }
+        }
+        ClearanceMode.TO_WALLS -> {
+          val selId = current.selectedObjectId
+          if (selId != null) {
+            wallEndingsMap[selId]?.let { drawClearances3D(listOf(it), room) }
+          }
+        }
+        ClearanceMode.ALL_GAPS -> {
+          if (clearancesMap.isNotEmpty()) drawClearances3D(clearancesMap.values, room)
+        }
+      }
     }
 
     // 4. Shutter / Door opening visual
@@ -529,7 +554,15 @@ class RoomGLRenderer(
 
     val frameColor = floatArrayOf(0.85f, 0.47f, 0.02f, 0.85f)
     val frameEdge = floatArrayOf(0.55f, 0.25f, 0.0f, 1f)
-    val panelColor = floatArrayOf(0.96f, 0.62f, 0.04f, 0.28f)
+    val isGlass =
+      shutter.swingType == DoorSwingType.GLASS_SWING ||
+        shutter.swingType == DoorSwingType.DOUBLE_SLIDER
+    val panelColor =
+      if (isGlass) floatArrayOf(0.05f, 0.56f, 0.82f, 0.28f)
+      else floatArrayOf(0.96f, 0.62f, 0.04f, 0.28f)
+    val panelEdge =
+      if (isGlass) floatArrayOf(0.01f, 0.42f, 0.68f, 0.85f)
+      else frameColor
 
     when (shutter.wall) {
       WallSide.FRONT, WallSide.BACK -> {
@@ -539,19 +572,58 @@ class RoomGLRenderer(
         drawBox(cx, 0.03f, z, sw, 0.06f, 0.26f, frameColor, frameEdge, lit = false, drawEdges = true)
         // Top lintel bar
         drawBox(cx, sh - 0.08f, z, sw, 0.16f, 0.26f, frameColor, frameEdge, lit = false, drawEdges = true)
-        // Panel or roll-up shutter curtain preview
-        val panelH = if (shutter.swingType == DoorSwingType.ROLL_UP) sh * 0.22f else sh * 0.94f
-        val panelY = if (shutter.swingType == DoorSwingType.ROLL_UP) sh - panelH / 2f else panelH / 2f
-        drawBox(cx, panelY, z, sw * 0.96f, panelH, 0.08f, panelColor, frameColor, lit = false, drawEdges = true)
+        when (shutter.swingType) {
+          DoorSwingType.ARCHWAY -> Unit // Open archway has no leaf
+          DoorSwingType.ROLL_UP -> {
+            val panelH = sh * 0.22f
+            drawBox(cx, sh - panelH / 2f, z, sw * 0.96f, panelH, 0.14f, panelColor, panelEdge, lit = false, drawEdges = true)
+          }
+          DoorSwingType.DOUBLE_SWING, DoorSwingType.DOUBLE_SLIDER -> {
+            val halfW = sw * 0.47f
+            val offsetZ = if (shutter.swingType == DoorSwingType.DOUBLE_SLIDER) 0.05f else 0f
+            drawBox(cx - sw * 0.245f, sh * 0.47f, z - offsetZ, halfW, sh * 0.94f, 0.07f, panelColor, panelEdge, lit = false, drawEdges = true)
+            drawBox(cx + sw * 0.245f, sh * 0.47f, z + offsetZ, halfW, sh * 0.94f, 0.07f, panelColor, panelEdge, lit = false, drawEdges = true)
+          }
+          DoorSwingType.BI_FOLD -> {
+            val foldW = sw * 0.22f
+            drawBox(cx - sw * 0.36f, sh * 0.47f, z, foldW, sh * 0.94f, 0.08f, panelColor, panelEdge, lit = false, drawEdges = true)
+            drawBox(cx - sw * 0.12f, sh * 0.47f, z + 0.06f, foldW, sh * 0.94f, 0.08f, panelColor, panelEdge, lit = false, drawEdges = true)
+            drawBox(cx + sw * 0.12f, sh * 0.47f, z, foldW, sh * 0.94f, 0.08f, panelColor, panelEdge, lit = false, drawEdges = true)
+            drawBox(cx + sw * 0.36f, sh * 0.47f, z + 0.06f, foldW, sh * 0.94f, 0.08f, panelColor, panelEdge, lit = false, drawEdges = true)
+          }
+          else -> {
+            drawBox(cx, sh * 0.47f, z, sw * 0.96f, sh * 0.94f, 0.08f, panelColor, panelEdge, lit = false, drawEdges = true)
+          }
+        }
       }
       WallSide.LEFT, WallSide.RIGHT -> {
         val x = if (shutter.wall == WallSide.LEFT) -rw / 2f - 0.12f else rw / 2f + 0.12f
         val cz = -rl / 2f + off + sw / 2f
         drawBox(x, 0.03f, cz, 0.26f, 0.06f, sw, frameColor, frameEdge, lit = false, drawEdges = true)
         drawBox(x, sh - 0.08f, cz, 0.26f, 0.16f, sw, frameColor, frameEdge, lit = false, drawEdges = true)
-        val panelH = if (shutter.swingType == DoorSwingType.ROLL_UP) sh * 0.22f else sh * 0.94f
-        val panelY = if (shutter.swingType == DoorSwingType.ROLL_UP) sh - panelH / 2f else panelH / 2f
-        drawBox(x, panelY, cz, 0.08f, panelH, sw * 0.96f, panelColor, frameColor, lit = false, drawEdges = true)
+        when (shutter.swingType) {
+          DoorSwingType.ARCHWAY -> Unit
+          DoorSwingType.ROLL_UP -> {
+            val panelH = sh * 0.22f
+            drawBox(x, sh - panelH / 2f, cz, 0.14f, panelH, sw * 0.96f, panelColor, panelEdge, lit = false, drawEdges = true)
+          }
+          DoorSwingType.DOUBLE_SWING, DoorSwingType.DOUBLE_SLIDER -> {
+            val halfW = sw * 0.47f
+            val offsetX = if (shutter.swingType == DoorSwingType.DOUBLE_SLIDER) 0.05f else 0f
+            drawBox(x - offsetX, sh * 0.47f, cz - sw * 0.245f, 0.07f, sh * 0.94f, halfW, panelColor, panelEdge, lit = false, drawEdges = true)
+            drawBox(x + offsetX, sh * 0.47f, cz + sw * 0.245f, 0.07f, sh * 0.94f, halfW, panelColor, panelEdge, lit = false, drawEdges = true)
+          }
+          DoorSwingType.BI_FOLD -> {
+            val foldW = sw * 0.22f
+            drawBox(x, sh * 0.47f, cz - sw * 0.36f, 0.08f, sh * 0.94f, foldW, panelColor, panelEdge, lit = false, drawEdges = true)
+            drawBox(x + 0.06f, sh * 0.47f, cz - sw * 0.12f, 0.08f, sh * 0.94f, foldW, panelColor, panelEdge, lit = false, drawEdges = true)
+            drawBox(x, sh * 0.47f, cz + sw * 0.12f, 0.08f, sh * 0.94f, foldW, panelColor, panelEdge, lit = false, drawEdges = true)
+            drawBox(x + 0.06f, sh * 0.47f, cz + sw * 0.36f, 0.08f, sh * 0.94f, foldW, panelColor, panelEdge, lit = false, drawEdges = true)
+          }
+          else -> {
+            drawBox(x, sh * 0.47f, cz, 0.08f, sh * 0.94f, sw * 0.96f, panelColor, panelEdge, lit = false, drawEdges = true)
+          }
+        }
       }
     }
   }

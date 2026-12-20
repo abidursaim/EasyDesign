@@ -264,4 +264,46 @@ class AiClientRobolectricTest {
     assertEquals(1, vm.state.value.objects.size)
     assertEquals("AI Counter", vm.state.value.objects.first().name)
   }
+
+  @Test
+  fun `low-token system prompt describes EasyDesign functions and asks clarifying questions`() =
+    runBlocking {
+      val sys = AiClient.buildSystemPrompt(defaultRoom, MeasurementUnit.FT_IN)
+      assertTrue(sys.contains("EasyDesign"))
+      assertTrue(sys.contains("door/shutter/archway"))
+      assertTrue(sys.contains("low tokens"))
+      assertTrue(sys.contains("ask 1-2 short questions"))
+      assertTrue("System prompt should stay compact (< 700 chars)", sys.length < 700)
+
+      var sentMaxTokens = -1
+      val mockClient =
+        OkHttpClient.Builder()
+          .addInterceptor { chain ->
+            val buf = Buffer()
+            chain.request().body?.writeTo(buf)
+            sentMaxTokens = JSONObject(buf.readUtf8()).getInt("max_tokens")
+            val body =
+              """{"choices":[{"message":{"role":"assistant","content":"What room size and key items do you need?"}}]}"""
+            Response.Builder()
+              .request(chain.request())
+              .protocol(Protocol.HTTP_1_1)
+              .code(200)
+              .message("OK")
+              .body(body.toResponseBody("application/json".toMediaType()))
+              .build()
+          }
+          .build()
+
+      val cfg =
+        AiConfig(
+          providerType = AiProviderType.OPENROUTER_FREE,
+          baseUrl = AiProviderType.OPENROUTER_FREE.defaultBaseUrl,
+          modelId = "openrouter/free",
+          customApiKey = "sk-or-v1-unit",
+        )
+      val proj = LayoutProject(id = "p2", name = "Shop", category = ProjectCategory.SHOP, room = defaultRoom)
+      val res = AiClient.generateLayoutAdvice(cfg, "Help me plan", proj, MeasurementUnit.FT_IN, mockClient)
+      assertTrue(res.isSuccess)
+      assertEquals(1200, sentMaxTokens)
+    }
 }

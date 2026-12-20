@@ -29,7 +29,39 @@ fun ChangelogDialog(onDismiss: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
         VersionNoteCard(
-          version = "v1.3.0 (Current)",
+          version = "v1.5.0 (Current)",
+          date = "2026-12-19",
+          bullets =
+            listOf(
+              "Privacy-First Hardening: disabled Android cloud/device backups (allowBackup=\"false\" with backup_rules.xml & data_extraction_rules.xml exclusions), zero trackers, and opt-in network calls only.",
+              "5-Page Interactive Welcome Onboarding explaining privacy, core tools, live preference setup (Unit, Currency + Auto-Detect, Theme, Auto-Backup), and optional AI setup.",
+              "Unified compact swipeable Viewing Options stack (Space View | Overall | Off | Nearest | To Endings | All) and removed the redundant To Others mode (double-tap gap reveal remains).",
+              "Compact swipeable 2D | 3D | Split switcher paired with Price Shortlist in a single row.",
+              "Streamlined Editor Menu: removed Navigation, Backup & Encryption, Space View/Overall/Mode controls, Room Reset, and bottom utility buttons except Quick Guides & Tips while editing.",
+              "Moveable, removable realtime Floating AI Button in the working area showing live progress and elapsed time when an AI provider is configured (restore anytime inside AI sheet).",
+              "Fresh-install optional AI suggestion card shown up to 2 times until dismissed or configured.",
+              "Crisper studio UI with reduced corner radii (6.dp-12.dp) via centralized Material 3 AppShapes.",
+            ),
+        )
+        VersionNoteCard(
+          version = "v1.4.0",
+          date = "2026-12-19",
+          bullets =
+            listOf(
+              "Follows System Theme automatically (System / Light / Dark switcher in menus).",
+              "Reliable Device Currency Auto-Detection via Network ISO, SIM ISO & Locale (plus manual Auto-Detect button in Price Shortlist).",
+              "In-App Auto-Updater: check GitHub Releases automatically, download APK with progress, and self-install inside EasyDesign.",
+              "Vertical Editor Header (2D | 3D | Split directly beneath room measurements) & non-overlapping viewport that shrinks above the bottom bar.",
+              "Removed floating Space View / Overall Space bars for a cleaner canvas; double-tap any object to reveal/hide spaces to other items.",
+              "New Space Viewing Modes: Off, Nearest, To Others, To Endings, and All.",
+              "11 Customizable Door & Shop Opening Types (normal sideways In/Out, double swing, slider, double glass slider, roll-up shutter, glass door, bi-fold, open archway).",
+              "Moved Backup & Vault into the three-dot Options menu with new Local Auto-Backup (interval & retention controls).",
+              "AI Provider Privacy UX: clears pasted API key immediately after saving/testing and redirects straight to the Prompt tab with a compact, low-token app-aware system prompt.",
+              "Quick Guides & Drafting Tips sheet plus dismissible contextual guide banner on the Dashboard.",
+            ),
+        )
+        VersionNoteCard(
+          version = "v1.3.0",
           date = "2026-12-17",
           bullets =
             listOf(
@@ -84,7 +116,7 @@ fun ChangelogDialog(onDismiss: () -> Unit) {
 @Composable
 private fun VersionNoteCard(version: String, date: String, bullets: List<String>) {
   Surface(
-    shape = RoundedCornerShape(12.dp),
+    shape = RoundedCornerShape(8.dp),
     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
   ) {

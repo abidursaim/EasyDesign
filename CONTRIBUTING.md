@@ -14,12 +14,14 @@ Thank you for helping improve **EasyDesign**! This project is open-source under 
   - Optional repository secrets for release-key signing: `KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD` (otherwise CI signs a valid installable debug APK automatically).
 
 ## 3. Code & Architecture Standards
-- Keep UI in Jetpack Compose using Material 3 color tokens from `ui/theme/` (avoid hardcoding hex colors inside Composables).
+- Keep UI in Jetpack Compose using Material 3 color tokens and crisp `AppShapes` from `ui/theme/` (avoid hardcoding hex colors inside Composables).
+- Keep reusable workspace overlays (like `TopRightHamburgerDrawer` and `FloatingAiBubble`) inside `ui/components/`.
+- Preserve privacy-first defaults (`android:allowBackup="false"`, zero trackers, opt-in network calls only).
 - Keep layout/clearance geometry pure inside `domain/GeometryEngine.kt` and export/crypto helpers in `data/` so JVM unit tests run fast without an emulator.
 - Maintain `testTag` and accessibility `contentDescription` attributes on interactive controls.
 
 ## 4. Pre-Push Verification
 ```bash
-./gradlew :app:testDebugUnitTest --tests "com.example.GeometryEngineTest"
+./gradlew :app:testDebugUnitTest
 ./gradlew assembleDebug
 ```

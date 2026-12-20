@@ -56,7 +56,9 @@ import kotlin.math.sin
 fun Room3DView(
   state: EasyDesignState,
   clearancesMap: Map<String, ObjectClearances>,
+  wallEndingsMap: Map<String, ObjectClearances>,
   pairwiseGaps: List<PairwiseGap>,
+  objectToOthersGaps: List<PairwiseGap>,
   onSelectObject: (String?) -> Unit,
   onDoubleTapObject: (String) -> Unit,
   onBeginDrag: () -> Unit,
@@ -272,10 +274,12 @@ fun Room3DView(
     }
   }
 
-  LaunchedEffect(state, clearancesMap, pairwiseGaps, dark) {
+  LaunchedEffect(state, clearancesMap, wallEndingsMap, pairwiseGaps, objectToOthersGaps, dark) {
     renderer.state = state
     renderer.clearancesMap = clearancesMap
+    renderer.wallEndingsMap = wallEndingsMap
     renderer.pairwiseGaps = pairwiseGaps
+    renderer.objectToOthersGaps = objectToOthersGaps
     glView.requestRender()
   }
 
@@ -308,14 +312,14 @@ fun Room3DView(
     // Minimal hairline camera preset pills along Top-Start
     Surface(
       modifier = Modifier.align(Alignment.TopStart).padding(12.dp),
-      shape = RoundedCornerShape(50),
+      shape = RoundedCornerShape(8.dp),
       color = MaterialTheme.colorScheme.surface,
       border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
     ) {
       Row(
         modifier =
           Modifier.horizontalScroll(rememberScrollState())
-            .padding(horizontal = 4.dp, vertical = 4.dp),
+            .padding(horizontal = 3.dp, vertical = 3.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
@@ -323,7 +327,7 @@ fun Room3DView(
           val active = state.cameraPreset == preset
           Surface(
             onClick = { onCameraPreset(preset) },
-            shape = RoundedCornerShape(50),
+            shape = RoundedCornerShape(6.dp),
             color =
               if (active) MaterialTheme.colorScheme.background
               else Color.Transparent,
@@ -352,7 +356,7 @@ fun Room3DView(
       modifier = Modifier.align(Alignment.TopCenter).padding(top = 60.dp),
     ) {
       Surface(
-        shape = RoundedCornerShape(50),
+        shape = RoundedCornerShape(8.dp),
         color = VermilionAccent,
       ) {
         Text(
