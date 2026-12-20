@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,10 +33,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -44,7 +47,11 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CompareArrows
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.IosShare
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.OpenWith
+import androidx.compose.material.icons.filled.PanTool
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SpaceDashboard
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -87,6 +94,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.UpdateState
 import com.example.model.AppScreen
+import com.example.model.CameraPreset
 import com.example.model.ClearanceMode
 import com.example.model.DefaultData
 import com.example.model.EasyDesignState
@@ -161,6 +169,7 @@ fun EasyDesignApp(viewModel: EasyDesignViewModel = viewModel()) {
   var showAboutModal by remember { mutableStateOf(false) }
   var showGuidesModal by remember { mutableStateOf(false) }
   var showUnitMenu by remember { mutableStateOf(false) }
+  var showQuickAddBar by remember { mutableStateOf(false) }
   var openCreateProjectTrigger by remember { mutableIntStateOf(0) }
 
   // Double-tap / Tune button maximized Edit Modal Sheet
@@ -272,7 +281,10 @@ fun EasyDesignApp(viewModel: EasyDesignViewModel = viewModel()) {
       !showAboutModal &&
       !showGuidesModal
   ) {
-    BackHandler { viewModel.navigateToDashboard() }
+    BackHandler {
+      if (showQuickAddBar) showQuickAddBar = false
+      else viewModel.navigateToDashboard()
+    }
   }
 
   val selectedObject =
@@ -315,43 +327,12 @@ fun EasyDesignApp(viewModel: EasyDesignViewModel = viewModel()) {
         snackbarHost = {
           SnackbarHost(
             hostState = snackbarHostState,
-            modifier = Modifier.navigationBarsPadding().padding(bottom = 60.dp),
+            modifier =
+              Modifier.navigationBarsPadding()
+                .padding(bottom = if (state.currentScreen == AppScreen.EDITOR) 84.dp else 16.dp),
           )
         },
-        topBar = {
-          if (state.currentScreen == AppScreen.EDITOR) {
-            EditorTopHeader(
-              projectName = state.activeProject?.name ?: "Workspace",
-              roomWidthIn = state.room.widthIn,
-              roomLengthIn = state.room.lengthIn,
-              measurementUnit = state.measurementUnit,
-              viewMode = state.viewMode,
-              clearanceMode = state.clearanceMode,
-              isSpaceViewActive = state.isSpaceViewActive,
-              isOverallSpaceActive = state.isOverallSpaceActive,
-              totalPrice = state.objects.sumOf { it.price },
-              currencySymbol = state.activeCurrencySymbol,
-              showUnitMenu = showUnitMenu,
-              onBackToDashboard = viewModel::navigateToDashboard,
-              onOpenRoomModal = { showRoomModal = true },
-              onSetViewMode = viewModel::setViewMode,
-              onSelectClearanceMode = viewModel::setClearanceMode,
-              onToggleSpaceView = viewModel::toggleSpaceView,
-              onToggleOverallSpace = viewModel::toggleOverallSpace,
-              onOpenPriceShortlist = {
-                priceTargetProjectId = state.activeProjectId
-                showPriceShortlistModal = true
-              },
-              onToggleUnitMenu = { showUnitMenu = !showUnitMenu },
-              onDismissUnitMenu = { showUnitMenu = false },
-              onSelectUnit = { unit ->
-                viewModel.setMeasurementUnit(unit)
-                showUnitMenu = false
-              },
-              onOpenHamburger = { showHamburgerMenu = true },
-            )
-          }
-        },
+        topBar = {},
       ) { innerPadding ->
         when (state.currentScreen) {
           AppScreen.WELCOME -> {
@@ -442,232 +423,305 @@ fun EasyDesignApp(viewModel: EasyDesignViewModel = viewModel()) {
             )
           }
           AppScreen.EDITOR -> {
+            val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+            val topHeaderClearance = statusTop + 148.dp
             BoxWithConstraints(
-              modifier = Modifier.fillMaxSize().padding(innerPadding),
+              modifier = Modifier.fillMaxSize(),
             ) {
               val isWide = maxWidth >= 720.dp
               val isSplitSideBySide = maxWidth >= 660.dp
 
-              Column(modifier = Modifier.fillMaxSize()) {
-                // Viewport shrinks cleanly whenever bottom inspector bar or dock is visible
-                Box(
-                  modifier = Modifier.weight(1f).fillMaxWidth(),
+              // Full-bleed edge-to-edge 2D / 3D / Split studio canvas
+              WorkspaceViewports(
+                viewMode = state.viewMode,
+                isSplitSideBySide = isSplitSideBySide,
+                state = themedState,
+                clearancesMap = clearancesMap,
+                wallEndingsMap = wallEndingsMap,
+                pairwiseGaps = pairwiseGaps,
+                objectToOthersGaps = objectToOthersGaps,
+                topOverlayPadding2d = topHeaderClearance,
+                viewModel = viewModel,
+                onDoubleTapObject = { id ->
+                  viewModel.toggleRevealSpacesForObject(id)
+                },
+                onDraggingChanged = { dragging -> isDraggingObject = dragging },
+              )
+
+              // Floating frosted 3-row top pill header stack
+              EditorFloatingTopHeader(
+                projectName = state.activeProject?.name ?: "Workspace",
+                roomWidthIn = state.room.widthIn,
+                roomLengthIn = state.room.lengthIn,
+                measurementUnit = state.measurementUnit,
+                viewMode = state.viewMode,
+                clearanceMode = state.clearanceMode,
+                cameraPreset = state.cameraPreset,
+                isSpaceViewActive = state.isSpaceViewActive,
+                isOverallSpaceActive = state.isOverallSpaceActive,
+                isDarkTheme = effectiveDarkTheme,
+                showUnitMenu = showUnitMenu,
+                onBackToDashboard = viewModel::navigateToDashboard,
+                onOpenRoomModal = { showRoomModal = true },
+                onSetViewMode = viewModel::setViewMode,
+                onSelectClearanceMode = viewModel::setClearanceMode,
+                onSelectCameraPreset = viewModel::triggerCameraPreset,
+                onToggleSpaceView = viewModel::toggleSpaceView,
+                onToggleOverallSpace = viewModel::toggleOverallSpace,
+                onToggleUnitMenu = { showUnitMenu = !showUnitMenu },
+                onDismissUnitMenu = { showUnitMenu = false },
+                onSelectUnit = { unit ->
+                  viewModel.setMeasurementUnit(unit)
+                  showUnitMenu = false
+                },
+                onOpenHamburger = { showHamburgerMenu = true },
+                modifier = Modifier.align(Alignment.TopCenter),
+              )
+
+              if (isWide) {
+                AnimatedVisibility(
+                  visible =
+                    selectedObject != null &&
+                      !state.isSpaceViewActive &&
+                      !state.isOverallSpaceActive &&
+                      maximizedEditObjectId == null,
+                  enter = fadeIn(tween(150)) + slideInVertically(tween(150)) { -it / 6 },
+                  exit = fadeOut(tween(150)) + slideOutVertically(tween(150)) { -it / 6 },
+                  modifier =
+                    Modifier.align(Alignment.TopEnd)
+                      .padding(top = topHeaderClearance + 4.dp, end = 12.dp)
+                      .width(360.dp),
                 ) {
-                  WorkspaceViewports(
-                    viewMode = state.viewMode,
-                    isSplitSideBySide = isSplitSideBySide,
-                    state = themedState,
-                    clearancesMap = clearancesMap,
-                    wallEndingsMap = wallEndingsMap,
-                    pairwiseGaps = pairwiseGaps,
-                    objectToOthersGaps = objectToOthersGaps,
-                    viewModel = viewModel,
-                    onDoubleTapObject = { id ->
-                      viewModel.toggleRevealSpacesForObject(id)
-                    },
-                    onDraggingChanged = { dragging -> isDraggingObject = dragging },
-                  )
-
-                  if (isWide) {
-                    androidx.compose.animation.AnimatedVisibility(
-                      visible =
-                        selectedObject != null &&
-                          !state.isSpaceViewActive &&
-                          !state.isOverallSpaceActive &&
-                          maximizedEditObjectId == null,
-                      enter = fadeIn(tween(150)) + slideInVertically(tween(150)) { -it / 6 },
-                      exit = fadeOut(tween(150)) + slideOutVertically(tween(150)) { -it / 6 },
-                      modifier = Modifier.align(Alignment.TopEnd).padding(12.dp).width(360.dp),
-                    ) {
-                      if (selectedObject != null) {
-                        ContextualInspectorCard(
-                          obj = selectedObject,
-                          measurementUnit = state.measurementUnit,
-                          currencySymbol = state.activeCurrencySymbol,
-                          isDragging = isDraggingObject,
-                          onOpenMaximizedEdit = { maximizedEditObjectId = selectedObject.id },
-                          onClose = { viewModel.selectObject(null) },
-                          onRotate90 = viewModel::rotateObject90,
-                          onDelete = viewModel::deleteObject,
-                          modifier = Modifier.fillMaxWidth().testTag("contextual_inspector"),
-                        )
-                      }
-                    }
+                  if (selectedObject != null) {
+                    ContextualInspectorCard(
+                      obj = selectedObject,
+                      measurementUnit = state.measurementUnit,
+                      currencySymbol = state.activeCurrencySymbol,
+                      isDragging = isDraggingObject,
+                      onOpenMaximizedEdit = { maximizedEditObjectId = selectedObject.id },
+                      onClose = { viewModel.selectObject(null) },
+                      onRotate90 = viewModel::rotateObject90,
+                      onDelete = viewModel::deleteObject,
+                      modifier = Modifier.fillMaxWidth().testTag("contextual_inspector"),
+                    )
                   }
+                }
+              }
 
-                  // Select 2+ multi-object space measurement live banner
-                  androidx.compose.animation.AnimatedVisibility(
-                    visible = state.isSpaceViewActive,
-                    enter = fadeIn(tween(140)),
-                    exit = fadeOut(tween(140)),
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 8.dp, vertical = 6.dp),
-                  ) {
-                    val selectedCount = state.spaceSelectedIds.size
-                    val singleObj =
-                      if (selectedCount == 1) state.objects.find { it.id == state.spaceSelectedIds.first() }
-                      else null
-                    val bannerText =
-                      when {
-                        selectedCount == 0 -> "Select 2+ objects to see spaces between them"
-                        selectedCount == 1 -> "${singleObj?.name ?: "1 object"} selected · Tap another object"
-                        pairwiseGaps.size == 1 -> {
-                          val g = pairwiseGaps.first()
-                          val dist =
-                            if (g.isOverlapping) "Overlap"
-                            else UnitFormat.formatClearanceCompact(g.gapIn, state.measurementUnit)
-                          "${g.nameA} ↔ ${g.nameB}: $dist"
-                        }
-                        else -> "$selectedCount objects · ${pairwiseGaps.size} spaces shown"
+              // Moveable, removable realtime Floating AI button strictly inside safe viewport area
+              FloatingAiOverlay(
+                visible = aiConfig.isProviderSelected() && state.showFloatingAiButton,
+                providerLabel = aiConfig.providerType.label,
+                isAiLoading = isAiLoading,
+                aiLiveStatus = aiLiveStatus,
+                aiLiveElapsedSec = aiLiveElapsedSec,
+                onOpenAi = {
+                  aiModalInitialTab = 0
+                  showAiModal = true
+                },
+                onRemove = { viewModel.setShowFloatingAiButton(false) },
+                modifier =
+                  Modifier.fillMaxSize()
+                    .navigationBarsPadding()
+                    .padding(top = topHeaderClearance, bottom = 78.dp),
+              )
+
+              // Floating Bottom Stack: Contextual banners / inspector / quick-add strip + 5-icon studio pill bar
+              Column(
+                modifier =
+                  Modifier.align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(bottom = 10.dp, start = 10.dp, end = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                // Select 2+ multi-object space measurement live banner
+                AnimatedVisibility(
+                  visible = state.isSpaceViewActive,
+                  enter = fadeIn(tween(140)),
+                  exit = fadeOut(tween(140)),
+                ) {
+                  val selectedCount = state.spaceSelectedIds.size
+                  val singleObj =
+                    if (selectedCount == 1) state.objects.find { it.id == state.spaceSelectedIds.first() }
+                    else null
+                  val bannerText =
+                    when {
+                      selectedCount == 0 -> "Select 2+ objects to see spaces between them"
+                      selectedCount == 1 -> "${singleObj?.name ?: "1 object"} selected · Tap another object"
+                      pairwiseGaps.size == 1 -> {
+                        val g = pairwiseGaps.first()
+                        val dist =
+                          if (g.isOverlapping) "Overlap"
+                          else UnitFormat.formatClearanceCompact(g.gapIn, state.measurementUnit)
+                        "${g.nameA} ↔ ${g.nameB}: $dist"
                       }
-                    Surface(
-                      shape = RoundedCornerShape(8.dp),
-                      color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                      border = BorderStroke(1.dp, VermilionAccent.copy(alpha = 0.6f)),
-                      modifier = Modifier.testTag("select_multi_banner"),
+                      else -> "$selectedCount objects · ${pairwiseGaps.size} spaces shown"
+                    }
+                  Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = floatingPillBg(effectiveDarkTheme),
+                    shadowElevation = 6.dp,
+                    border = BorderStroke(1.dp, VermilionAccent.copy(alpha = 0.55f)),
+                    modifier = Modifier.testTag("select_multi_banner"),
+                  ) {
+                    Row(
+                      modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                      Row(
-                        modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                      ) {
-                        Text(
-                          text = bannerText,
-                          style = MaterialTheme.typography.labelSmall,
-                          color = MaterialTheme.colorScheme.onSurface,
-                          maxLines = 1,
-                          overflow = TextOverflow.Ellipsis,
-                          modifier = Modifier.weight(1f, fill = false),
-                        )
-                        if (selectedCount > 0) {
-                          TextButton(
-                            onClick = viewModel::clearSpaceSelection,
-                            modifier = Modifier.testTag("clear_multi_select_button"),
-                          ) {
-                            Text("Clear", style = MaterialTheme.typography.labelSmall)
-                          }
-                        }
+                      Text(
+                        text = bannerText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                      )
+                      if (selectedCount > 0) {
                         TextButton(
-                          onClick = viewModel::toggleSpaceView,
-                          modifier = Modifier.testTag("done_multi_select_button"),
+                          onClick = viewModel::clearSpaceSelection,
+                          modifier = Modifier.testTag("clear_multi_select_button"),
                         ) {
-                          Text("Done", style = MaterialTheme.typography.labelSmall, color = VermilionAccent)
+                          Text("Clear", style = MaterialTheme.typography.labelSmall)
                         }
                       }
-                    }
-                  }
-
-                  // Onboarding Hint inside top-bottom free area when no item is selected
-                  androidx.compose.animation.AnimatedVisibility(
-                    visible =
-                      (state.objects.isEmpty() || !state.hasInteracted) &&
-                        selectedObject == null &&
-                        !state.isSpaceViewActive &&
-                        !state.isOverallSpaceActive,
-                    enter = fadeIn(tween(150)),
-                    exit = fadeOut(tween(150)),
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp, vertical = 10.dp),
-                  ) {
-                    Surface(
-                      shape = RoundedCornerShape(8.dp),
-                      color = MaterialTheme.colorScheme.surface,
-                      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    ) {
-                      Row(
-                        modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                      TextButton(
+                        onClick = viewModel::toggleSpaceView,
+                        modifier = Modifier.testTag("done_multi_select_button"),
                       ) {
-                        Text(
-                          if (state.objects.isEmpty()) {
-                            "Room is ready! Tap a preset below or '+ Custom' to add your first item."
-                          } else {
-                            "Double-tap an item to show/hide spaces · Use Tune to edit · Space modes above"
-                          },
-                          style = MaterialTheme.typography.bodySmall,
-                          color = MaterialTheme.colorScheme.onSurfaceVariant,
-                          modifier = Modifier.weight(1f, fill = false),
-                        )
-                        if (state.objects.isNotEmpty()) {
-                          IconButton(
-                            onClick = viewModel::dismissOnboardingHint,
-                          ) {
-                            Icon(
-                              Icons.Default.Close,
-                              contentDescription = "Dismiss hint",
-                              modifier = Modifier.size(14.dp),
-                              tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                          }
-                        }
+                        Text("Done", style = MaterialTheme.typography.labelSmall, color = VermilionAccent)
                       }
                     }
                   }
-
-                  // Moveable, removable realtime Floating AI button inside working area
-                  FloatingAiOverlay(
-                    visible = aiConfig.isProviderSelected() && state.showFloatingAiButton,
-                    providerLabel = aiConfig.providerType.label,
-                    isAiLoading = isAiLoading,
-                    aiLiveStatus = aiLiveStatus,
-                    aiLiveElapsedSec = aiLiveElapsedSec,
-                    onOpenAi = {
-                      aiModalInitialTab = 0
-                      showAiModal = true
-                    },
-                    onRemove = { viewModel.setShowFloatingAiButton(false) },
-                    modifier = Modifier.fillMaxSize(),
-                  )
                 }
 
-                // Slim Bottom Tray (outside viewport Box so layout viewport gets maximum vertical space)
-                Surface(
-                  color = MaterialTheme.colorScheme.surface,
-                  modifier = Modifier.fillMaxWidth(),
+                // Onboarding Hint pill when empty / not interacted
+                AnimatedVisibility(
+                  visible =
+                    (state.objects.isEmpty() || !state.hasInteracted) &&
+                      selectedObject == null &&
+                      !state.isSpaceViewActive &&
+                      !state.isOverallSpaceActive &&
+                      !showQuickAddBar,
+                  enter = fadeIn(tween(150)),
+                  exit = fadeOut(tween(150)),
                 ) {
-                  Column(
-                    modifier = Modifier.fillMaxWidth().navigationBarsPadding(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                  Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = floatingPillBg(effectiveDarkTheme),
+                    shadowElevation = 5.dp,
+                    border = BorderStroke(1.dp, floatingPillBorder(effectiveDarkTheme)),
                   ) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                    Column(
-                      modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
-                      horizontalAlignment = Alignment.CenterHorizontally,
+                    Row(
+                      modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                      if (!isWide) {
-                        AnimatedVisibility(
-                          visible =
-                            selectedObject != null &&
-                              !state.isSpaceViewActive &&
-                              !state.isOverallSpaceActive &&
-                              maximizedEditObjectId == null,
-                          enter = fadeIn(tween(150)) + slideInVertically(tween(150)) { it / 4 },
-                          exit = fadeOut(tween(150)) + slideOutVertically(tween(150)) { it / 4 },
-                          modifier = Modifier.widthIn(max = 520.dp),
-                        ) {
-                          if (selectedObject != null) {
-                            ContextualInspectorCard(
-                              obj = selectedObject,
-                              measurementUnit = state.measurementUnit,
-                              currencySymbol = state.activeCurrencySymbol,
-                              isDragging = isDraggingObject,
-                              onOpenMaximizedEdit = { maximizedEditObjectId = selectedObject.id },
-                              onClose = { viewModel.selectObject(null) },
-                              onRotate90 = viewModel::rotateObject90,
-                              onDelete = viewModel::deleteObject,
-                              modifier = Modifier.fillMaxWidth().padding(top = 4.dp).testTag("contextual_inspector"),
-                            )
-                          }
+                      Text(
+                        if (state.objects.isEmpty()) {
+                          "Tap + below to add your first shop item."
+                        } else {
+                          "Double-tap an item to show spaces · Tap + to add more"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f, fill = false),
+                      )
+                      if (state.objects.isNotEmpty()) {
+                        IconButton(onClick = viewModel::dismissOnboardingHint) {
+                          Icon(
+                            Icons.Default.Close,
+                            contentDescription = "Dismiss hint",
+                            modifier = Modifier.size(14.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                          )
                         }
                       }
+                    }
+                  }
+                }
 
-                      FloatingActionDock(
-                        presets = quickDockPresets,
-                        onQuickAdd = viewModel::addObjectFromPreset,
-                        onOpenCustom = { showCustomModal = true },
+                if (!isWide) {
+                  AnimatedVisibility(
+                    visible =
+                      selectedObject != null &&
+                        !state.isSpaceViewActive &&
+                        !state.isOverallSpaceActive &&
+                        maximizedEditObjectId == null &&
+                        !showQuickAddBar,
+                    enter = fadeIn(tween(150)) + slideInVertically(tween(150)) { it / 4 },
+                    exit = fadeOut(tween(150)) + slideOutVertically(tween(150)) { it / 4 },
+                    modifier = Modifier.widthIn(max = 520.dp),
+                  ) {
+                    if (selectedObject != null) {
+                      ContextualInspectorCard(
+                        obj = selectedObject,
+                        measurementUnit = state.measurementUnit,
+                        currencySymbol = state.activeCurrencySymbol,
+                        isDragging = isDraggingObject,
+                        onOpenMaximizedEdit = { maximizedEditObjectId = selectedObject.id },
+                        onClose = { viewModel.selectObject(null) },
+                        onRotate90 = viewModel::rotateObject90,
+                        onDelete = viewModel::deleteObject,
+                        modifier = Modifier.fillMaxWidth().testTag("contextual_inspector"),
                       )
                     }
                   }
                 }
+
+                // Expandable floating shop quick-add strip (toggled by + in the bottom pill)
+                AnimatedVisibility(
+                  visible = showQuickAddBar,
+                  enter = fadeIn(tween(150)) + slideInVertically(tween(150)) { it / 3 },
+                  exit = fadeOut(tween(140)) + slideOutVertically(tween(140)) { it / 3 },
+                ) {
+                  Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = floatingPillBg(effectiveDarkTheme),
+                    shadowElevation = 8.dp,
+                    border = BorderStroke(1.dp, floatingPillBorder(effectiveDarkTheme)),
+                    modifier = Modifier.widthIn(max = 600.dp),
+                  ) {
+                    FloatingActionDock(
+                      presets = quickDockPresets,
+                      onQuickAdd = viewModel::addObjectFromPreset,
+                      onOpenCustom = {
+                        showQuickAddBar = false
+                        showCustomModal = true
+                      },
+                    )
+                  }
+                }
+
+                // Centered Floating 5-Icon Studio Pill Bar
+                FloatingStudioBottomBar(
+                  isDarkTheme = effectiveDarkTheme,
+                  isQuickAddOpen = showQuickAddBar,
+                  isSpaceViewActive = state.isSpaceViewActive,
+                  isOverallSpaceActive = state.isOverallSpaceActive,
+                  totalPrice = state.objects.sumOf { it.price },
+                  currencySymbol = state.activeCurrencySymbol,
+                  onToggleQuickAdd = { showQuickAddBar = !showQuickAddBar },
+                  onToggleSpaceView = {
+                    showQuickAddBar = false
+                    viewModel.toggleSpaceView()
+                  },
+                  onToggleOverallSpace = {
+                    showQuickAddBar = false
+                    viewModel.toggleOverallSpace()
+                  },
+                  onOpenExportShare = {
+                    showQuickAddBar = false
+                    priceTargetProjectId = state.activeProjectId
+                    showPriceShortlistModal = true
+                  },
+                  onOpenRoomSetup = {
+                    showQuickAddBar = false
+                    showRoomModal = true
+                  },
+                )
               }
             }
           }
@@ -1227,45 +1281,78 @@ fun EasyDesignApp(viewModel: EasyDesignViewModel = viewModel()) {
   }
 }
 
+private fun floatingPillBg(isDarkTheme: Boolean): Color =
+  if (isDarkTheme) Color(0xF024282F) else Color(0xF2F8F9FB)
+
+private fun floatingPillBorder(isDarkTheme: Boolean): Color =
+  if (isDarkTheme) Color(0xFF3A4049) else Color(0xFFD0D5DC)
+
+private fun floatingActiveBg(isDarkTheme: Boolean): Color =
+  if (isDarkTheme) Color(0xFF2C4369) else Color(0xFFD3E3FD)
+
+private fun floatingActiveContent(isDarkTheme: Boolean): Color =
+  if (isDarkTheme) Color(0xFFD8E6FF) else Color(0xFF1A2B48)
+
+private fun floatingDockTileBg(isDarkTheme: Boolean, active: Boolean): Color =
+  when {
+    active && isDarkTheme -> Color(0xFF2C4D7E)
+    active -> Color(0xFFC9DFFB)
+    isDarkTheme -> Color(0xFF2B3544)
+    else -> Color(0xFFE9F0FB)
+  }
+
 @Composable
-private fun EditorTopHeader(
+private fun EditorFloatingTopHeader(
   projectName: String,
   roomWidthIn: Int,
   roomLengthIn: Int,
   measurementUnit: MeasurementUnit,
   viewMode: ViewMode,
   clearanceMode: ClearanceMode,
+  cameraPreset: CameraPreset,
   isSpaceViewActive: Boolean,
   isOverallSpaceActive: Boolean,
-  totalPrice: Double,
-  currencySymbol: String,
+  isDarkTheme: Boolean,
   showUnitMenu: Boolean,
   onBackToDashboard: () -> Unit,
   onOpenRoomModal: () -> Unit,
   onSetViewMode: (ViewMode) -> Unit,
   onSelectClearanceMode: (ClearanceMode) -> Unit,
+  onSelectCameraPreset: (CameraPreset) -> Unit,
   onToggleSpaceView: () -> Unit,
   onToggleOverallSpace: () -> Unit,
-  onOpenPriceShortlist: () -> Unit,
   onToggleUnitMenu: () -> Unit,
   onDismissUnitMenu: () -> Unit,
   onSelectUnit: (MeasurementUnit) -> Unit,
   onOpenHamburger: () -> Unit,
+  modifier: Modifier = Modifier,
 ) {
-  Surface(
-    color = MaterialTheme.colorScheme.surface,
-    modifier = Modifier.fillMaxWidth(),
+  val pillBg = floatingPillBg(isDarkTheme)
+  val pillBorder = floatingPillBorder(isDarkTheme)
+  val activeBg = floatingActiveBg(isDarkTheme)
+  val activeFg = floatingActiveContent(isDarkTheme)
+  val dividerColor = if (isDarkTheme) Color(0xFF424852) else Color(0xFFC9CFD8)
+
+  Column(
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .statusBarsPadding()
+        .padding(top = 6.dp, start = 8.dp, end = 8.dp),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.spacedBy(6.dp),
   ) {
-    Column(modifier = Modifier.statusBarsPadding()) {
-      Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy((-12).dp),
-      ) {
-        // Row 1: Dashboard button left, Room dimensions center, Unit + Export/Share + Menu right
-        Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+    // Row 1: Dashboard (left) · Centered Room Name & Size Pill · Unit + Menu (right)
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      Surface(
+        shape = CircleShape,
+        color = pillBg,
+        shadowElevation = 5.dp,
+        border = BorderStroke(1.dp, pillBorder),
       ) {
         IconButton(
           onClick = onBackToDashboard,
@@ -1274,86 +1361,86 @@ private fun EditorTopHeader(
           Icon(
             Icons.Default.Dashboard,
             contentDescription = "Projects Dashboard",
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(19.dp),
+            tint = MaterialTheme.colorScheme.onSurface,
           )
+        }
+      }
+
+      Surface(
+        onClick = onOpenRoomModal,
+        shape = RoundedCornerShape(50),
+        color = pillBg,
+        shadowElevation = 6.dp,
+        border = BorderStroke(1.dp, pillBorder),
+        modifier =
+          Modifier.weight(1f, fill = false)
+            .padding(horizontal = 6.dp)
+            .testTag("room_size_pill"),
+      ) {
+        Row(
+          modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.Center,
+        ) {
+          Text(
+            text = projectName,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+          )
+          Text(
+            text = " · ${UnitFormat.formatRoomSizeBadge(roomWidthIn, roomLengthIn, measurementUnit)}",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+          )
+        }
+      }
+
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+      ) {
+        Box {
+          Surface(
+            onClick = onToggleUnitMenu,
+            shape = RoundedCornerShape(50),
+            color = pillBg,
+            shadowElevation = 5.dp,
+            border = BorderStroke(1.dp, pillBorder),
+            modifier = Modifier.testTag("unit_selector_pill"),
+          ) {
+            Text(
+              measurementUnit.shortLabel,
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurface,
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+            )
+          }
+          DropdownMenu(expanded = showUnitMenu, onDismissRequest = onDismissUnitMenu) {
+            MeasurementUnit.entries.forEach { unit ->
+              DropdownMenuItem(
+                text = { Text(unit.fullLabel) },
+                trailingIcon = {
+                  if (measurementUnit == unit) {
+                    Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                  }
+                },
+                onClick = { onSelectUnit(unit) },
+              )
+            }
+          }
         }
 
         Surface(
-          onClick = onOpenRoomModal,
-          shape = RoundedCornerShape(6.dp),
-          color = MaterialTheme.colorScheme.surfaceVariant,
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-          modifier = Modifier.weight(1f, fill = false).padding(horizontal = 2.dp).testTag("room_size_pill"),
+          shape = CircleShape,
+          color = pillBg,
+          shadowElevation = 5.dp,
+          border = BorderStroke(1.dp, pillBorder),
         ) {
-          Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Text(
-              text = projectName,
-              style = MaterialTheme.typography.labelSmall,
-              color = MaterialTheme.colorScheme.onSurface,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-              modifier = Modifier.weight(1f, fill = false),
-            )
-            Text(
-              text = " · ${UnitFormat.formatRoomSizeBadge(roomWidthIn, roomLengthIn, measurementUnit)}",
-              style = MaterialTheme.typography.labelSmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              maxLines = 1,
-            )
-          }
-        }
-
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(0.dp),
-        ) {
-          Box {
-            Surface(
-              onClick = onToggleUnitMenu,
-              shape = RoundedCornerShape(6.dp),
-              color = MaterialTheme.colorScheme.surfaceVariant,
-              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-              modifier = Modifier.testTag("unit_selector_pill"),
-            ) {
-              Text(
-                measurementUnit.shortLabel,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
-              )
-            }
-            DropdownMenu(expanded = showUnitMenu, onDismissRequest = onDismissUnitMenu) {
-              MeasurementUnit.entries.forEach { unit ->
-                DropdownMenuItem(
-                  text = { Text(unit.fullLabel) },
-                  trailingIcon = {
-                    if (measurementUnit == unit) {
-                      Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                    }
-                  },
-                  onClick = { onSelectUnit(unit) },
-                )
-              }
-            }
-          }
-
-          IconButton(
-            onClick = onOpenPriceShortlist,
-            modifier = Modifier.testTag("price_shortlist_button"),
-          ) {
-            Icon(
-              Icons.Default.IosShare,
-              contentDescription =
-                if (totalPrice > 0.0) "Export or Share (${UnitFormat.formatPrice(totalPrice, currencySymbol)})"
-                else "Export or Share",
-              modifier = Modifier.size(19.dp),
-              tint = VermilionAccent,
-            )
-          }
-
           IconButton(
             onClick = onOpenHamburger,
             modifier = Modifier.testTag("hamburger_menu_button"),
@@ -1361,83 +1448,91 @@ private fun EditorTopHeader(
             Icon(
               Icons.Default.Menu,
               contentDescription = "Open navigation menu",
+              modifier = Modifier.size(20.dp),
               tint = MaterialTheme.colorScheme.onSurface,
             )
           }
         }
       }
+    }
 
-      // Row 2: Full-width non-sliding 2D | 3D | Split bar — all 3 options always visible
+    // Row 2: Centered Floating Segmented Pill — 2D | 3D | Split
+    Surface(
+      shape = RoundedCornerShape(50),
+      color = pillBg,
+      shadowElevation = 6.dp,
+      border = BorderStroke(1.dp, pillBorder),
+    ) {
       Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+        modifier = Modifier.padding(horizontal = 5.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
       ) {
-        ViewMode.entries.forEach { mode ->
+        val modes = ViewMode.entries
+        modes.forEachIndexed { idx, mode ->
           val active = viewMode == mode
           Surface(
             onClick = { onSetViewMode(mode) },
-            shape = RoundedCornerShape(6.dp),
-            color =
-              if (active) VermilionAccent.copy(alpha = 0.14f)
-              else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-            border =
-              BorderStroke(
-                width = 1.dp,
-                color = if (active) VermilionAccent else MaterialTheme.colorScheme.outline,
-              ),
-            modifier = Modifier.weight(1f).testTag("view_mode_${mode.name.lowercase()}"),
+            shape = RoundedCornerShape(50),
+            color = if (active) activeBg else Color.Transparent,
+            modifier = Modifier.testTag("view_mode_${mode.name.lowercase()}"),
           ) {
             Box(
-              modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp),
+              modifier = Modifier.padding(horizontal = 18.dp, vertical = 7.dp),
               contentAlignment = Alignment.Center,
             ) {
               Text(
                 text = mode.label,
-                style = MaterialTheme.typography.labelMedium,
-                color = if (active) VermilionAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (active) activeFg else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
               )
             }
           }
+          if (idx < modes.lastIndex) {
+            VerticalDivider(
+              modifier = Modifier.height(16.dp).padding(horizontal = 2.dp),
+              color = dividerColor,
+            )
+          }
         }
       }
+    }
 
-      // Row 3: Slim Viewing Options bar (Select 2+ | Overall | Off | Nearest | Endings | All)
+    // Row 3: Centered Floating Viewing Pill (Select 2+ · Overall · Off | Nearest | Endings | All · Camera Presets in 3D/Split)
+    Surface(
+      shape = RoundedCornerShape(50),
+      color = pillBg,
+      shadowElevation = 6.dp,
+      border = BorderStroke(1.dp, pillBorder),
+    ) {
       Row(
         modifier =
-          Modifier.fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 8.dp),
+          Modifier.horizontalScroll(rememberScrollState())
+            .padding(horizontal = 5.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
       ) {
         Surface(
           onClick = onToggleSpaceView,
-          shape = RoundedCornerShape(6.dp),
-          color = if (isSpaceViewActive) VermilionAccent else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-          border =
-            BorderStroke(
-              1.dp,
-              if (isSpaceViewActive) VermilionAccent else MaterialTheme.colorScheme.outline,
-            ),
+          shape = RoundedCornerShape(50),
+          color = if (isSpaceViewActive) activeBg else Color.Transparent,
           modifier = Modifier.testTag("space_view_toggle_button"),
         ) {
           Row(
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
           ) {
             Icon(
               Icons.Default.CompareArrows,
               contentDescription = "Select 2 or more objects",
               modifier = Modifier.size(13.dp),
-              tint = if (isSpaceViewActive) Color.White else MaterialTheme.colorScheme.onSurface,
+              tint = if (isSpaceViewActive) activeFg else MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
               "Select 2+",
               style = MaterialTheme.typography.labelSmall,
-              color = if (isSpaceViewActive) Color.White else MaterialTheme.colorScheme.onSurface,
+              color = if (isSpaceViewActive) activeFg else MaterialTheme.colorScheme.onSurface,
               maxLines = 1,
             )
           }
@@ -1445,38 +1540,33 @@ private fun EditorTopHeader(
 
         Surface(
           onClick = onToggleOverallSpace,
-          shape = RoundedCornerShape(6.dp),
-          color = if (isOverallSpaceActive) ClearanceGreen else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-          border =
-            BorderStroke(
-              1.dp,
-              if (isOverallSpaceActive) ClearanceGreen else MaterialTheme.colorScheme.outline,
-            ),
+          shape = RoundedCornerShape(50),
+          color = if (isOverallSpaceActive) activeBg else Color.Transparent,
           modifier = Modifier.testTag("overall_space_toggle_button"),
         ) {
           Row(
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
           ) {
             Icon(
               Icons.Default.SpaceDashboard,
               contentDescription = "Overall Space View",
               modifier = Modifier.size(13.dp),
-              tint = if (isOverallSpaceActive) Color.White else MaterialTheme.colorScheme.onSurface,
+              tint = if (isOverallSpaceActive) activeFg else MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
               "Overall",
               style = MaterialTheme.typography.labelSmall,
-              color = if (isOverallSpaceActive) Color.White else MaterialTheme.colorScheme.onSurface,
+              color = if (isOverallSpaceActive) activeFg else MaterialTheme.colorScheme.onSurface,
               maxLines = 1,
             )
           }
         }
 
         VerticalDivider(
-          modifier = Modifier.height(16.dp).padding(horizontal = 1.dp),
-          color = MaterialTheme.colorScheme.outline,
+          modifier = Modifier.height(14.dp).padding(horizontal = 3.dp),
+          color = dividerColor,
         )
 
         ClearanceMode.entries.forEach { mode ->
@@ -1484,41 +1574,162 @@ private fun EditorTopHeader(
           val shortLabel = if (mode == ClearanceMode.TO_WALLS) "Endings" else mode.label
           Surface(
             onClick = { onSelectClearanceMode(mode) },
-            shape = RoundedCornerShape(6.dp),
-            color =
-              when {
-                active && mode == ClearanceMode.OFF -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
-                active -> VermilionAccent.copy(alpha = 0.16f)
-                else -> Color.Transparent
-              },
-            border =
-              BorderStroke(
-                1.dp,
-                when {
-                  active && mode == ClearanceMode.OFF -> MaterialTheme.colorScheme.outline
-                  active -> VermilionAccent.copy(alpha = 0.6f)
-                  else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
-                },
-              ),
+            shape = RoundedCornerShape(50),
+            color = if (active) activeBg else Color.Transparent,
             modifier = Modifier.testTag("space_mode_${mode.name.lowercase()}"),
           ) {
             Text(
               text = shortLabel,
               style = MaterialTheme.typography.labelSmall,
-              color =
-                when {
-                  active && mode == ClearanceMode.OFF -> MaterialTheme.colorScheme.onSurface
-                  active -> VermilionAccent
-                  else -> MaterialTheme.colorScheme.onSurfaceVariant
-                },
+              color = if (active) activeFg else MaterialTheme.colorScheme.onSurfaceVariant,
               maxLines = 1,
-              modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp),
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
             )
           }
         }
+
+        if (viewMode != ViewMode.PLAN_2D) {
+          VerticalDivider(
+            modifier = Modifier.height(14.dp).padding(horizontal = 3.dp),
+            color = dividerColor,
+          )
+          val presets = CameraPreset.entries
+          presets.forEachIndexed { idx, preset ->
+            val active = cameraPreset == preset
+            val label = if (preset == CameraPreset.FRONT_ENTRANCE) "Front" else preset.label
+            Surface(
+              onClick = { onSelectCameraPreset(preset) },
+              shape = RoundedCornerShape(50),
+              color = if (active) activeBg else Color.Transparent,
+              modifier = Modifier.testTag("camera_preset_${preset.name.lowercase()}"),
+            ) {
+              Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (active) activeFg else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+              )
+            }
+            if (idx < presets.lastIndex && !active && cameraPreset != presets[idx + 1]) {
+              Text(
+                text = "|",
+                style = MaterialTheme.typography.labelSmall,
+                color = dividerColor,
+              )
+            }
+          }
+        }
       }
-      }
-      HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+    }
+  }
+}
+
+@Composable
+private fun FloatingStudioBottomBar(
+  isDarkTheme: Boolean,
+  isQuickAddOpen: Boolean,
+  isSpaceViewActive: Boolean,
+  isOverallSpaceActive: Boolean,
+  totalPrice: Double,
+  currencySymbol: String,
+  onToggleQuickAdd: () -> Unit,
+  onToggleSpaceView: () -> Unit,
+  onToggleOverallSpace: () -> Unit,
+  onOpenExportShare: () -> Unit,
+  onOpenRoomSetup: () -> Unit,
+) {
+  val iconTint = if (isDarkTheme) Color(0xFFE4E9F1) else Color(0xFF1F2630)
+  val activeTint = floatingActiveContent(isDarkTheme)
+
+  Surface(
+    shape = RoundedCornerShape(22.dp),
+    color = floatingPillBg(isDarkTheme),
+    shadowElevation = 8.dp,
+    border = BorderStroke(1.dp, floatingPillBorder(isDarkTheme)),
+  ) {
+    Row(
+      modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      StudioDockButton(
+        icon = if (isQuickAddOpen) Icons.Default.Close else Icons.Default.Add,
+        contentDescription = if (isQuickAddOpen) "Close quick add" else "Add object",
+        isDarkTheme = isDarkTheme,
+        active = isQuickAddOpen,
+        iconTint = if (isQuickAddOpen) activeTint else iconTint,
+        onClick = onToggleQuickAdd,
+        testTag = "dock_toggle_add_button",
+      )
+      StudioDockButton(
+        icon = Icons.Default.PanTool,
+        contentDescription = "Select 2+ objects",
+        isDarkTheme = isDarkTheme,
+        active = isSpaceViewActive,
+        iconTint = if (isSpaceViewActive) activeTint else iconTint,
+        onClick = onToggleSpaceView,
+        testTag = "dock_select_multi_button",
+      )
+      StudioDockButton(
+        icon = Icons.Default.OpenWith,
+        contentDescription = "Overall space view",
+        isDarkTheme = isDarkTheme,
+        active = isOverallSpaceActive,
+        iconTint = if (isOverallSpaceActive) activeTint else iconTint,
+        onClick = onToggleOverallSpace,
+        testTag = "dock_overall_button",
+      )
+      StudioDockButton(
+        icon = Icons.Default.Layers,
+        contentDescription =
+          if (totalPrice > 0.0) "Export or Share (${UnitFormat.formatPrice(totalPrice, currencySymbol)})"
+          else "Export or Share",
+        isDarkTheme = isDarkTheme,
+        active = false,
+        iconTint = iconTint,
+        onClick = onOpenExportShare,
+        testTag = "price_shortlist_button",
+      )
+      StudioDockButton(
+        icon = Icons.Default.Settings,
+        contentDescription = "Room setup",
+        isDarkTheme = isDarkTheme,
+        active = false,
+        iconTint = iconTint,
+        onClick = onOpenRoomSetup,
+        testTag = "room_setup_dock_button",
+      )
+    }
+  }
+}
+
+@Composable
+private fun StudioDockButton(
+  icon: androidx.compose.ui.graphics.vector.ImageVector,
+  contentDescription: String,
+  isDarkTheme: Boolean,
+  active: Boolean,
+  iconTint: Color,
+  onClick: () -> Unit,
+  testTag: String,
+) {
+  Surface(
+    onClick = onClick,
+    shape = RoundedCornerShape(14.dp),
+    color = floatingDockTileBg(isDarkTheme, active),
+    border =
+      if (active) BorderStroke(1.2.dp, if (isDarkTheme) Color(0xFF5D8BD4) else Color(0xFF7CA7EC))
+      else null,
+    modifier = Modifier.size(48.dp).testTag(testTag),
+  ) {
+    Box(contentAlignment = Alignment.Center) {
+      Icon(
+        imageVector = icon,
+        contentDescription = contentDescription,
+        modifier = Modifier.size(22.dp),
+        tint = iconTint,
+      )
     }
   }
 }
@@ -1531,22 +1742,21 @@ private fun FloatingActionDock(
 ) {
   Row(
     modifier =
-      Modifier.fillMaxWidth()
-        .horizontalScroll(rememberScrollState())
-        .padding(horizontal = 4.dp),
+      Modifier.horizontalScroll(rememberScrollState())
+        .padding(horizontal = 8.dp, vertical = 6.dp),
     verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(5.dp),
+    horizontalArrangement = Arrangement.spacedBy(6.dp),
   ) {
     presets.forEach { (shortLabel, preset) ->
       Surface(
         onClick = { onQuickAdd(preset) },
-        shape = RoundedCornerShape(6.dp),
+        shape = RoundedCornerShape(10.dp),
         color = MaterialTheme.colorScheme.surfaceVariant,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         modifier = Modifier.testTag("dock_add_${shortLabel.lowercase()}"),
       ) {
         Row(
-          modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+          modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(3.dp),
         ) {
@@ -1568,12 +1778,12 @@ private fun FloatingActionDock(
 
     Surface(
       onClick = onOpenCustom,
-      shape = RoundedCornerShape(6.dp),
+      shape = RoundedCornerShape(10.dp),
       color = VermilionAccent,
       modifier = Modifier.testTag("dock_add_custom"),
     ) {
       Row(
-        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+        modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(3.dp),
       ) {
@@ -1603,6 +1813,7 @@ private fun WorkspaceViewports(
   wallEndingsMap: Map<String, ObjectClearances>,
   pairwiseGaps: List<PairwiseGap>,
   objectToOthersGaps: List<PairwiseGap>,
+  topOverlayPadding2d: androidx.compose.ui.unit.Dp,
   viewModel: EasyDesignViewModel,
   onDoubleTapObject: (String) -> Unit,
   onDraggingChanged: (Boolean) -> Unit,
@@ -1624,6 +1835,7 @@ private fun WorkspaceViewports(
         onNudgeSelected = viewModel::nudgeSelected,
         onRotateSelected = viewModel::rotateObject90,
         onToggleSnap = viewModel::toggleSnap,
+        topOverlayPadding = topOverlayPadding2d,
         modifier = Modifier.fillMaxSize(),
       )
     }
@@ -1637,6 +1849,7 @@ private fun WorkspaceViewports(
         onSelectObject = viewModel::selectObject,
         onDoubleTapObject = onDoubleTapObject,
         onCameraPreset = viewModel::triggerCameraPreset,
+        showCameraPresetsOverlay = false,
         modifier = Modifier.fillMaxSize(),
       )
     }
@@ -1658,6 +1871,7 @@ private fun WorkspaceViewports(
             onNudgeSelected = viewModel::nudgeSelected,
             onRotateSelected = viewModel::rotateObject90,
             onToggleSnap = viewModel::toggleSnap,
+            topOverlayPadding = topOverlayPadding2d,
             modifier = Modifier.weight(1f).fillMaxHeight(),
           )
           VerticalDivider(color = MaterialTheme.colorScheme.outline)
@@ -1670,6 +1884,7 @@ private fun WorkspaceViewports(
             onSelectObject = viewModel::selectObject,
             onDoubleTapObject = onDoubleTapObject,
             onCameraPreset = viewModel::triggerCameraPreset,
+            showCameraPresetsOverlay = false,
             modifier = Modifier.weight(1f).fillMaxHeight(),
           )
         }
@@ -1690,6 +1905,7 @@ private fun WorkspaceViewports(
             onNudgeSelected = viewModel::nudgeSelected,
             onRotateSelected = viewModel::rotateObject90,
             onToggleSnap = viewModel::toggleSnap,
+            topOverlayPadding = topOverlayPadding2d,
             modifier = Modifier.weight(1f).fillMaxWidth(),
           )
           HorizontalDivider(color = MaterialTheme.colorScheme.outline)
@@ -1702,6 +1918,7 @@ private fun WorkspaceViewports(
             onSelectObject = viewModel::selectObject,
             onDoubleTapObject = onDoubleTapObject,
             onCameraPreset = viewModel::triggerCameraPreset,
+            showCameraPresetsOverlay = false,
             modifier = Modifier.weight(1f).fillMaxWidth(),
           )
         }

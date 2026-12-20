@@ -256,8 +256,9 @@ object AiClient {
       val contextPrompt =
         "Space:\"${project.name}\"(${project.category.label}) " +
           "${project.room.widthIn}x${project.room.lengthIn}x${project.room.wallHeightIn}in " +
-          "Door:${project.shutter.swingType.shortLabel}/${project.shutter.wall.name}/${project.shutter.widthIn}in@${project.shutter.offsetIn}in. " +
-          "Items:[$compactObjects]. Ask:$userPrompt"
+          "Door:${project.shutter.swingType.shortLabel}/${project.shutter.wall.name}/${project.shutter.widthIn}x${project.shutter.heightIn}in@${project.shutter.offsetIn}in" +
+            "/${project.shutter.mountSide.shortLabel}/${project.shutter.boxType.shortLabel}${if (project.shutter.hasVisibleBox) "(${project.shutter.boxDepthIn}in)" else ""}/open${project.shutter.openPercent}%. " +
+            "Items:[$compactObjects]. Ask:$userPrompt"
 
       val payload =
         JSONObject().apply {

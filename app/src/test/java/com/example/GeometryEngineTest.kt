@@ -289,10 +289,40 @@ class GeometryEngineTest {
   }
 
   @Test
-  fun `all 11 door swing types have unique non-blank labels and short labels`() {
+  fun `all 16 door and shutter types have unique non-blank labels and short labels`() {
     val types = com.example.model.DoorSwingType.entries
-    assertEquals(11, types.size)
+    assertEquals(16, types.size)
     assertTrue(types.all { it.label.isNotBlank() && it.shortLabel.isNotBlank() })
-    assertEquals(11, types.map { it.shortLabel }.toSet().size)
+    assertEquals(16, types.map { it.shortLabel }.toSet().size)
+  }
+
+  @Test
+  fun `shutter config clamps box dimensions and open percent and computes clear opening`() {
+    val room = RoomConfig(widthIn = 96, lengthIn = 120, wallHeightIn = 96)
+    val raw =
+      com.example.model.ShutterConfig(
+        wall = com.example.model.WallSide.FRONT,
+        offsetIn = 10,
+        widthIn = 60,
+        heightIn = 80,
+        swingType = com.example.model.DoorSwingType.ROLL_UP,
+        mountSide = com.example.model.ShutterMountSide.INSIDE,
+        boxType = com.example.model.ShutterBoxType.SQUARE_BOX,
+        boxDepthIn = 40,
+        boxHeightIn = 2,
+        openPercent = 150,
+      )
+    val clamped = GeometryEngine.clampShutterToRoom(raw, room)
+    assertEquals(24, clamped.boxDepthIn)
+    assertEquals(6, clamped.boxHeightIn)
+    assertEquals(100, clamped.openPercent)
+    assertTrue(clamped.hasVisibleBox)
+    assertEquals(80, clamped.openClearanceHeightIn)
+
+    val halfOpenNoBox =
+      clamped.copy(boxType = com.example.model.ShutterBoxType.NONE, openPercent = 50)
+    assertFalse(halfOpenNoBox.hasVisibleBox)
+    assertEquals(40, halfOpenNoBox.openClearanceHeightIn)
+    assertEquals(30, halfOpenNoBox.openClearanceWidthIn)
   }
 }

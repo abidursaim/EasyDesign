@@ -34,7 +34,17 @@ object GeometryEngine {
     val clampedHeight = shutter.heightIn.coerceIn(24, room.wallHeightIn.coerceAtLeast(24))
     val maxOffset = (wallLength - clampedWidth).coerceAtLeast(0)
     val clampedOffset = shutter.offsetIn.coerceIn(0, maxOffset)
-    return shutter.copy(widthIn = clampedWidth, heightIn = clampedHeight, offsetIn = clampedOffset)
+    val clampedBoxDepth = shutter.boxDepthIn.coerceIn(4, 24)
+    val clampedBoxHeight = shutter.boxHeightIn.coerceIn(6, 28)
+    val clampedOpenPct = shutter.openPercent.coerceIn(0, 100)
+    return shutter.copy(
+      widthIn = clampedWidth,
+      heightIn = clampedHeight,
+      offsetIn = clampedOffset,
+      boxDepthIn = clampedBoxDepth,
+      boxHeightIn = clampedBoxHeight,
+      openPercent = clampedOpenPct,
+    )
   }
 
   fun zOverlaps(a: LayoutObject, b: LayoutObject): Boolean {

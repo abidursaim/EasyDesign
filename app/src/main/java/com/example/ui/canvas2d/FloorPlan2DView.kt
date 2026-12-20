@@ -94,6 +94,7 @@ fun FloorPlan2DView(
   onNudgeSelected: (Int, Int) -> Unit,
   onRotateSelected: (String) -> Unit,
   onToggleSnap: () -> Unit,
+  topOverlayPadding: androidx.compose.ui.unit.Dp = 0.dp,
   modifier: Modifier = Modifier,
 ) {
   val colorScheme = MaterialTheme.colorScheme
@@ -110,12 +111,14 @@ fun FloorPlan2DView(
   var snapGuideX by remember { mutableStateOf<Int?>(null) }
   var snapGuideY by remember { mutableStateOf<Int?>(null) }
 
+  val topPadPx = with(androidx.compose.ui.platform.LocalDensity.current) { topOverlayPadding.toPx() }
+
   fun fitRoomToView(size: IntSize, room: RoomConfig) {
     if (size.width <= 0 || size.height <= 0) return
     val padLeft = 58f
-    val padTop = 44f
+    val padTop = 48f + topPadPx
     val padRight = 20f
-    val padBottom = 16f // Dock & inspector live below viewport so canvas uses maximum area
+    val padBottom = 88f // Breathing room above floating 5-icon studio bottom bar
     val availW = (size.width - padLeft - padRight).coerceAtLeast(100f)
     val availH = (size.height - padTop - padBottom).coerceAtLeast(100f)
     val sx = availW / room.widthIn.toFloat()
@@ -695,9 +698,11 @@ fun FloorPlan2DView(
       }
     }
 
-    // Slim hairline canvas utility pills (Top-Start)
+    // Slim hairline canvas utility pills (Top-Start, cleanly below floating header stack)
     Row(
-      modifier = Modifier.align(Alignment.TopStart).padding(horizontal = 8.dp, vertical = 0.dp),
+      modifier =
+        Modifier.align(Alignment.TopStart)
+          .padding(start = 8.dp, end = 8.dp, top = topOverlayPadding + 4.dp),
       horizontalArrangement = Arrangement.spacedBy(5.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -994,19 +999,116 @@ private fun DrawScope.drawShutter2D(
     )
   }
 
+  val openFrac = (shutter.openPercent.coerceIn(0, 100)) / 100f
+  val mountSign =
+    when (shutter.mountSide) {
+      com.example.model.ShutterMountSide.INSIDE -> 1f
+      com.example.model.ShutterMountSide.OUTSIDE -> -1f
+      com.example.model.ShutterMountSide.FLUSH -> 0f
+    }
+  val mountNormal = inwardNormal * mountSign
+  val boxColor =
+    Color(shutter.color.r, shutter.color.g, shutter.color.b, 1f).let {
+      if (shutter.swingType.isShutterOrGate) it else shutterColor
+    }
+  val activeLineColor = if (shutter.swingType.isShutterOrGate) shutterColor else shutterColor
+
   when (shutter.swingType) {
-    DoorSwingType.ROLL_UP -> {
-      val boxDepth = min(w * 0.25f, 8f * s)
-      val p1 = start + inwardNormal * boxDepth
-      val p2 = end + inwardNormal * boxDepth
-      drawLine(shutterColor, start, p1, strokeWidth = 2.8f)
-      drawLine(shutterColor, end, p2, strokeWidth = 2.8f)
-      drawLine(shutterColor, p1, p2, strokeWidth = 2.8f, pathEffect = dash)
+    DoorSwingType.ROLL_UP,
+    DoorSwingType.PERFORATED_ROLL_UP,
+    DoorSwingType.TRANSPARENT_ROLL_UP,
+    DoorSwingType.SECTIONAL_OVERHEAD -> {
+      val lineCol =
+        when (shutter.swingType) {
+          DoorSwingType.TRANSPARENT_ROLL_UP -> Color(0xFF0284C7)
+          DoorSwingType.PERFORATED_ROLL_UP -> Color(0xFF475569)
+          else -> activeLineColor
+        }
+      if (shutter.hasVisibleBox || shutter.swingType == DoorSwingType.SECTIONAL_OVERHEAD) {
+        val boxDepthPx =
+          if (shutter.swingType == DoorSwingType.SECTIONAL_OVERHEAD && openFrac > 0.05f) {
+            min(shutter.heightIn * s * openFrac * 0.45f, 36f * s)
+          } else {
+            max(6f, shutter.boxDepthIn * s)
+          }
+        val boxNormal =
+          if (shutter.swingType == DoorSwingType.SECTIONAL_OVERHEAD) inwardNormal
+          else if (mountSign == 0f) inwardNormal * 0.5f
+          else mountNormal
+        val p1 = start + boxNormal * boxDepthPx
+        val p2 = end + boxNormal * boxDepthPx
+        if (shutter.mountSide == com.example.model.ShutterMountSide.FLUSH && shutter.hasVisibleBox) {
+          val b1 = start - inwardNormal * (boxDepthPx * 0.5f)
+          val b2 = end - inwardNormal * (boxDepthPx * 0.5f)
+          drawLine(lineCol, b1, p1, strokeWidth = 2.6f)
+          drawLine(lineCol, b2, p2, strokeWidth = 2.6f)
+          drawLine(lineCol, b1, b2, strokeWidth = 2.6f, pathEffect = dash)
+          drawLine(lineCol, p1, p2, strokeWidth = 2.6f, pathEffect = dash)
+        } else {
+          drawLine(lineCol, start, p1, strokeWidth = 2.8f)
+          drawLine(lineCol, end, p2, strokeWidth = 2.8f)
+          val boxStroke =
+            if (shutter.boxType == com.example.model.ShutterBoxType.SQUARE_BOX) null else dash
+          drawLine(lineCol, p1, p2, strokeWidth = 2.8f, pathEffect = boxStroke)
+        }
+        // Subtle tint inside hood footprint for inside-mounted boxes so users see interior depth
+        if (shutter.mountSide == com.example.model.ShutterMountSide.INSIDE && shutter.hasVisibleBox) {
+          val boxPath =
+            androidx.compose.ui.graphics.Path().apply {
+              moveTo(start.x, start.y)
+              lineTo(end.x, end.y)
+              lineTo(p2.x, p2.y)
+              lineTo(p1.x, p1.y)
+              close()
+            }
+          drawPath(boxPath, color = boxColor.copy(alpha = 0.22f))
+        }
+      } else {
+        // No box / concealed lintel — thin dashed curtain indicator line only
+        drawLine(
+          color = lineCol.copy(alpha = 0.8f),
+          start = start,
+          end = end,
+          strokeWidth = 3f,
+          pathEffect = dash,
+        )
+      }
+      if (shutter.hasWicketDoor && openFrac <= 0.35f) {
+        val midPt = (start + end) * 0.5f
+        val dir = (end - start) / max(1f, w)
+        val wHalf = min(w * 0.24f, 16f * s)
+        drawLine(
+          color = Color(0xFFD97706),
+          start = midPt - dir * wHalf + inwardNormal * 4f,
+          end = midPt + dir * wHalf + inwardNormal * 4f,
+          strokeWidth = 4f,
+        )
+      }
+    }
+    DoorSwingType.COLLAPSIBLE_GATE,
+    DoorSwingType.ACCORDION_SECURITY -> {
+      val segs = if (shutter.swingType == DoorSwingType.COLLAPSIBLE_GATE) 8 else 6
+      val spanFrac = (1f - openFrac * 0.78f).coerceIn(0.22f, 1f)
+      val activeEnd = start + (end - start) * spanFrac
+      val depth = max(4f, 5f * s)
+      val gNormal = if (mountSign == 0f) inwardNormal else mountNormal
+      var prev = start
+      for (i in 1..segs) {
+        val t = i.toFloat() / segs.toFloat()
+        val base = start + (activeEnd - start) * t
+        val next = if (i % 2 == 1) base + gNormal * depth else base
+        drawLine(activeLineColor, prev, next, strokeWidth = 3f)
+        prev = next
+      }
+      if (openFrac > 0.1f) {
+        drawLine(activeLineColor.copy(alpha = 0.4f), activeEnd, end, strokeWidth = 2f, pathEffect = dash)
+      }
     }
     DoorSwingType.SLIDING -> {
       val mid = (start + end) / 2f
-      val track1 = start + inwardNormal * (2.5f * s)
-      val track2 = mid + inwardNormal * (2.5f * s)
+      val slideOff = (end - start) * (0.42f * openFrac)
+      val track1 = start + inwardNormal * (2.5f * s) + slideOff
+      val track2 = mid + inwardNormal * (2.5f * s) + slideOff
       val track3 = mid - inwardNormal * (2.5f * s)
       val track4 = end - inwardNormal * (2.5f * s)
       drawLine(shutterColor, track1, track2, strokeWidth = 3.8f)
@@ -1015,29 +1117,33 @@ private fun DrawScope.drawShutter2D(
     DoorSwingType.DOUBLE_SLIDER -> {
       val q1 = start + (end - start) * 0.28f
       val q2 = start + (end - start) * 0.72f
+      val slide = (end - start) * (0.20f * openFrac)
       val glassTint = Color(0xFF0284C7)
       drawLine(glassTint, start + inwardNormal * (2.6f * s), q1 + inwardNormal * (2.6f * s), strokeWidth = 4.2f)
       drawLine(glassTint, q2 + inwardNormal * (2.6f * s), end + inwardNormal * (2.6f * s), strokeWidth = 4.2f)
-      drawLine(shutterColor, q1 - inwardNormal * (2.2f * s), q2 - inwardNormal * (2.2f * s), strokeWidth = 3.2f)
+      drawLine(shutterColor, q1 - inwardNormal * (2.2f * s) - slide, q2 - inwardNormal * (2.2f * s) - slide, strokeWidth = 3.2f)
     }
     DoorSwingType.DOUBLE_SWING -> {
       val mid = (start + end) / 2f
       val half = w / 2f
-      drawSingleSwingLeaf(start, mid, half, 1f, shutterColor)
-      drawSingleSwingLeaf(end, mid, half, 1f, shutterColor)
+      val swingSign = if (shutter.mountSide == com.example.model.ShutterMountSide.OUTSIDE) -1f else 1f
+      drawSingleSwingLeaf(start, mid, half, swingSign, shutterColor)
+      drawSingleSwingLeaf(end, mid, half, swingSign, shutterColor)
     }
     DoorSwingType.GLASS_SWING -> {
       val glassTint = Color(0xFF0284C7)
-      drawSingleSwingLeaf(start, end, w, 1f, glassTint)
+      val swingSign = if (shutter.mountSide == com.example.model.ShutterMountSide.OUTSIDE) -1f else 1f
+      drawSingleSwingLeaf(start, end, w, swingSign, glassTint)
     }
     DoorSwingType.BI_FOLD -> {
       val panels = 4
-      val depth = min(w * 0.22f, 9f * s)
+      val depth = min(w * 0.22f, 9f * s) * (0.35f + 0.65f * openFrac)
+      val bNormal = if (mountSign == 0f) inwardNormal else mountNormal
       var prev = start
       for (i in 1..panels) {
         val t = i.toFloat() / panels.toFloat()
-        val base = start + (end - start) * t
-        val next = if (i % 2 == 1) base + inwardNormal * depth else base
+        val base = start + (end - start) * t * (1f - openFrac * 0.55f)
+        val next = if (i % 2 == 1) base + bNormal * depth else base
         drawLine(shutterColor, prev, next, strokeWidth = 3.6f)
         prev = next
       }
@@ -1064,11 +1170,19 @@ private fun DrawScope.drawShutter2D(
     }
   }
 
+  val labelExtra =
+    if (shutter.swingType.isRollUpFamily) {
+      " · ${shutter.mountSide.shortLabel} · ${shutter.boxType.shortLabel} · ${shutter.openPercent}%"
+    } else if (shutter.swingType != DoorSwingType.ARCHWAY) {
+      " · ${shutter.openPercent}%"
+    } else {
+      ""
+    }
   val midLabel = ((start + end) / 2f) - inwardNormal * 20f
   textPaint.color = shutterColor.toArgb()
-  textPaint.textSize = 22f
+  textPaint.textSize = 21f
   drawContext.canvas.nativeCanvas.drawText(
-    "${shutter.swingType.shortLabel} ${UnitFormat.formatDimension(shutter.widthIn, unit)}",
+    "${shutter.swingType.shortLabel} ${UnitFormat.formatDimension(shutter.widthIn, unit)}$labelExtra",
     midLabel.x,
     midLabel.y + 8f,
     textPaint,

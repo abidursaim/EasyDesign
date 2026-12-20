@@ -64,6 +64,7 @@ fun Room3DView(
   onSelectObject: (String?) -> Unit,
   onDoubleTapObject: (String) -> Unit,
   onCameraPreset: (CameraPreset) -> Unit,
+  showCameraPresetsOverlay: Boolean = true,
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
@@ -265,41 +266,43 @@ fun Room3DView(
       }
     }
 
-    // Frosted studio camera preset pills along Top-Start (non-blocking)
-    Surface(
-      shape = RoundedCornerShape(10.dp),
-      color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
-      shadowElevation = 2.dp,
-      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
-      modifier =
-        Modifier.align(Alignment.TopStart)
-          .padding(horizontal = 8.dp, vertical = 4.dp),
-    ) {
-      Row(
+    // Frosted studio camera preset pills along Top-Start (only when not hoisted into the floating editor bar)
+    if (showCameraPresetsOverlay) {
+      Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+        shadowElevation = 2.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
         modifier =
-          Modifier.horizontalScroll(rememberScrollState())
-            .padding(horizontal = 4.dp, vertical = 0.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-        verticalAlignment = Alignment.CenterVertically,
+          Modifier.align(Alignment.TopStart)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
       ) {
-        CameraPreset.entries.forEach { preset ->
-          val active = state.cameraPreset == preset
-          Surface(
-            onClick = { onCameraPreset(preset) },
-            shape = RoundedCornerShape(7.dp),
-            color =
-              if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-              else Color.Transparent,
-            modifier = Modifier.testTag("camera_preset_${preset.name.lowercase()}"),
-          ) {
-            Text(
-              text = preset.label,
-              style = MaterialTheme.typography.labelSmall,
+        Row(
+          modifier =
+            Modifier.horizontalScroll(rememberScrollState())
+              .padding(horizontal = 4.dp, vertical = 0.dp),
+          horizontalArrangement = Arrangement.spacedBy(2.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          CameraPreset.entries.forEach { preset ->
+            val active = state.cameraPreset == preset
+            Surface(
+              onClick = { onCameraPreset(preset) },
+              shape = RoundedCornerShape(7.dp),
               color =
-                if (active) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
-            )
+                if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                else Color.Transparent,
+              modifier = Modifier.testTag("camera_preset_${preset.name.lowercase()}"),
+            ) {
+              Text(
+                text = preset.label,
+                style = MaterialTheme.typography.labelSmall,
+                color =
+                  if (active) MaterialTheme.colorScheme.primary
+                  else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+              )
+            }
           }
         }
       }
@@ -362,20 +365,16 @@ private fun DrawScope.drawProjectedDimensionLine(
   val tx = mx + perpX * offsetMag
   val ty = my + perpY * offsetMag
 
-  labelPaint.color = line.colorArgb
   val fm = labelPaint.fontMetrics
-  val textW = labelPaint.measureText(line.label)
-  val textH = fm.descent - fm.ascent
-
-  if (line.showLabelBackdrop) {
-    val padX = 10f
-    val padY = 5f
-    pillPaint.color = pillBgArgb
-    val rect = RectF(tx - textW / 2f - padX, ty - textH / 2f - padY, tx + textW / 2f + padX, ty + textH / 2f + padY)
-    drawContext.canvas.nativeCanvas.drawRoundRect(rect, 8f, 8f, pillPaint)
-  }
-
   val baseline = ty - (fm.ascent + fm.descent) / 2f
+  // Subtle borderless studio-colored text halo for maximum legibility over wood/glass without boxy pills
+  labelPaint.style = Paint.Style.STROKE
+  labelPaint.strokeWidth = 7f
+  labelPaint.strokeJoin = Paint.Join.ROUND
+  labelPaint.color = pillBgArgb
+  drawContext.canvas.nativeCanvas.drawText(line.label, tx, baseline, labelPaint)
+  labelPaint.style = Paint.Style.FILL
+  labelPaint.color = line.colorArgb
   drawContext.canvas.nativeCanvas.drawText(line.label, tx, baseline, labelPaint)
 }
 

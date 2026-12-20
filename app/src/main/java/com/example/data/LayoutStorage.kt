@@ -468,6 +468,15 @@ class LayoutStorage(private val context: Context) {
       put("widthIn", shutter.widthIn)
       put("heightIn", shutter.heightIn)
       put("swingType", shutter.swingType.name)
+      put("mountSide", shutter.mountSide.name)
+      put("boxType", shutter.boxType.name)
+      put("boxDepthIn", shutter.boxDepthIn)
+      put("boxHeightIn", shutter.boxHeightIn)
+      put("openPercent", shutter.openPercent)
+      put("hasSideGuides", shutter.hasSideGuides)
+      put("hasThresholdStrip", shutter.hasThresholdStrip)
+      put("hasWicketDoor", shutter.hasWicketDoor)
+      put("color", shutter.color.name)
     }
 
   private fun parseShutter(
@@ -487,6 +496,33 @@ class LayoutStorage(private val context: Context) {
           DoorSwingType.valueOf(shutterObj.optString("swingType", fallback.swingType.name))
         }
           .getOrDefault(fallback.swingType),
+      mountSide =
+        runCatching {
+          com.example.model.ShutterMountSide.valueOf(
+            shutterObj.optString("mountSide", fallback.mountSide.name)
+          )
+        }
+          .getOrDefault(fallback.mountSide),
+      boxType =
+        runCatching {
+          com.example.model.ShutterBoxType.valueOf(
+            shutterObj.optString("boxType", fallback.boxType.name)
+          )
+        }
+          .getOrDefault(fallback.boxType),
+      boxDepthIn = shutterObj.optInt("boxDepthIn", fallback.boxDepthIn).coerceIn(4, 24),
+      boxHeightIn = shutterObj.optInt("boxHeightIn", fallback.boxHeightIn).coerceIn(6, 28),
+      openPercent = shutterObj.optInt("openPercent", fallback.openPercent).coerceIn(0, 100),
+      hasSideGuides = shutterObj.optBoolean("hasSideGuides", fallback.hasSideGuides),
+      hasThresholdStrip = shutterObj.optBoolean("hasThresholdStrip", fallback.hasThresholdStrip),
+      hasWicketDoor = shutterObj.optBoolean("hasWicketDoor", fallback.hasWicketDoor),
+      color =
+        runCatching {
+          com.example.model.ShutterColor.valueOf(
+            shutterObj.optString("color", fallback.color.name)
+          )
+        }
+          .getOrDefault(fallback.color),
     )
   }
 

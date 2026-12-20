@@ -11,6 +11,12 @@ enum class WallSide(val label: String) {
 }
 
 enum class DoorSwingType(val label: String, val shortLabel: String) {
+  ROLL_UP("Roll-Up Shutter", "Shutter"),
+  PERFORATED_ROLL_UP("Perforated Shutter", "Perf."),
+  TRANSPARENT_ROLL_UP("Clear Roll Shutter", "Clear Roll"),
+  SECTIONAL_OVERHEAD("Sectional Overhead", "Sectional"),
+  COLLAPSIBLE_GATE("Collapsible Grille", "Grille"),
+  ACCORDION_SECURITY("Accordion Gate", "Accordion"),
   INWARD_LEFT("Normal Door (In-Left)", "Door In-L"),
   INWARD_RIGHT("Normal Door (In-Right)", "Door In-R"),
   OUTWARD_LEFT("Normal Door (Out-Left)", "Door Out-L"),
@@ -18,10 +24,40 @@ enum class DoorSwingType(val label: String, val shortLabel: String) {
   DOUBLE_SWING("Double Swing Door", "Double"),
   SLIDING("Sliding Door", "Slider"),
   DOUBLE_SLIDER("Double Glass Slider", "2x Slider"),
-  ROLL_UP("Roll-Up Shutter", "Shutter"),
   GLASS_SWING("Glass Shop Door", "Glass"),
   BI_FOLD("Folding / Bi-Fold", "Bi-Fold"),
-  ARCHWAY("Open Archway", "Archway"),
+  ARCHWAY("Open Archway", "Archway");
+
+  val isRollUpFamily: Boolean
+    get() =
+      this == ROLL_UP ||
+        this == PERFORATED_ROLL_UP ||
+        this == TRANSPARENT_ROLL_UP ||
+        this == SECTIONAL_OVERHEAD
+
+  val isShutterOrGate: Boolean
+    get() = isRollUpFamily || this == COLLAPSIBLE_GATE || this == ACCORDION_SECURITY
+}
+
+enum class ShutterMountSide(val label: String, val shortLabel: String) {
+  OUTSIDE("Outside Shop", "Out"),
+  INSIDE("Inside Shop", "In"),
+  FLUSH("Flush (In-Wall)", "Flush"),
+}
+
+enum class ShutterBoxType(val label: String, val shortLabel: String) {
+  EXPOSED_DRUM("Exposed Drum", "Drum"),
+  SQUARE_BOX("Square Box / Hood", "Box"),
+  RECESSED_LINTEL("Concealed Lintel", "Hidden"),
+  NONE("No Box (Open)", "No Box"),
+}
+
+enum class ShutterColor(val label: String, val r: Float, val g: Float, val b: Float) {
+  SILVER("Galvanized", 0.80f, 0.83f, 0.86f),
+  CHARCOAL("Charcoal", 0.34f, 0.37f, 0.41f),
+  WHITE("White", 0.92f, 0.93f, 0.94f),
+  BRONZE("Bronze", 0.48f, 0.36f, 0.27f),
+  BLUE("Shop Blue", 0.24f, 0.44f, 0.64f),
 }
 
 enum class ClearanceMode(val label: String) {
@@ -121,7 +157,27 @@ data class ShutterConfig(
   val widthIn: Int = 36,
   val heightIn: Int = 84,
   val swingType: DoorSwingType = DoorSwingType.ROLL_UP,
-)
+  val mountSide: ShutterMountSide = ShutterMountSide.OUTSIDE,
+  val boxType: ShutterBoxType = ShutterBoxType.EXPOSED_DRUM,
+  val boxDepthIn: Int = 10,
+  val boxHeightIn: Int = 12,
+  val openPercent: Int = 55,
+  val hasSideGuides: Boolean = true,
+  val hasThresholdStrip: Boolean = true,
+  val hasWicketDoor: Boolean = false,
+  val color: ShutterColor = ShutterColor.SILVER,
+) {
+  val hasVisibleBox: Boolean
+    get() =
+      swingType.isRollUpFamily &&
+        (boxType == ShutterBoxType.EXPOSED_DRUM || boxType == ShutterBoxType.SQUARE_BOX)
+
+  val openClearanceHeightIn: Int
+    get() = ((heightIn * openPercent.coerceIn(0, 100)) / 100f).toInt()
+
+  val openClearanceWidthIn: Int
+    get() = ((widthIn * openPercent.coerceIn(0, 100)) / 100f).toInt()
+}
 
 data class LayoutObject(
   val id: String = UUID.randomUUID().toString(),

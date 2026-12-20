@@ -91,9 +91,9 @@ class RoomGLRenderer(
       CameraPreset.ISOMETRIC -> {
         azimuthDeg = 38f
         elevationDeg = 31f
-        distanceFt = (maxSpan * 1.95f).coerceAtLeast(11.5f)
+        distanceFt = (maxSpan * 1.88f).coerceAtLeast(11.2f)
         targetX = 0f
-        targetY = wh * 0.34f
+        targetY = wh * 0.42f
         targetZ = 0f
       }
       CameraPreset.TOP_DOWN -> {
