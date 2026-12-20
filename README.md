@@ -73,7 +73,7 @@ Design shops, rooms, houses, offices, and kitchens **privacy-first & offline** w
 Every push to `main`/`master`, tag push (`v*`), or manual dispatch runs [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml) to:
 1. Restore the **shared signing keystore** (`secrets.KEYSTORE_BASE64` when set, otherwise `debug.keystore.base64` committed to the repo) so every new build has the **exact same SHA-256 certificate** and installs smoothly **right over existing EasyDesign installs** without uninstalling or losing saved projects.
 2. Execute the full JVM unit & Robolectric test suite (`./gradlew :app:testDebugUnitTest`).
-3. Build and upload both `EasyDesign-v<version>.apk` and `EasyDesign-latest.apk` as **GitHub Actions Artifacts** and on **GitHub Releases** (along with `versionCode`, `versionName`, and the certificate SHA-256 fingerprint).
+3. Build and upload a single `EasyDesign-v<version>.apk` (or `-release.apk` when release secrets are configured) as a **GitHub Actions Artifact** and on **GitHub Releases** (along with `versionCode`, `versionName`, and the certificate SHA-256 fingerprint).
 4. Inside EasyDesign (**About → App Updates**), enable auto-check to download new release APKs with progress and self-install in place.
 
 ---
@@ -83,7 +83,7 @@ Every push to `main`/`master`, tag push (`v*`), or manual dispatch runs [`.githu
 ```text
 ├── .github/workflows/
 │   ├── build-apk.yml                  # Automated test + installable APK + GitHub Release upload
-│   └── android-ci.yml                 # Pull request & push unit test + debug APK check
+│   └── android-ci.yml                 # Pull request unit test + debug APK check
 ├── app/src/main/java/com/example/
 │   ├── MainActivity.kt                # Edge-to-edge activity entry point
 │   ├── data/

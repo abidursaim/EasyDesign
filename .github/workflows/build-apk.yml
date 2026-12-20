@@ -100,7 +100,6 @@ jobs:
             SIGN_MODE="Shared Debug Keystore (in-place update compatible)"
           fi
           cp "$APK_SRC" "release-apks/${APK_NAME}"
-          cp "$APK_SRC" "release-apks/EasyDesign-latest.apk"
           echo "apk_name=${APK_NAME}" >> "$GITHUB_OUTPUT"
           echo "sign_mode=${SIGN_MODE}" >> "$GITHUB_OUTPUT"
           echo "cert_sha256=${CERT_INFO}" >> "$GITHUB_OUTPUT"
@@ -110,7 +109,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: EasyDesign-v${{ steps.meta.outputs.version_name }}-APK
-          path: release-apks/*.apk
+          path: release-apks/${{ steps.build_apk.outputs.apk_name }}
 
       - name: Publish GitHub Release with Installable APK
         uses: softprops/action-gh-release@v2
@@ -120,11 +119,11 @@ jobs:
           body: |
             ## EasyDesign ${{ steps.meta.outputs.tag_name }} (versionCode `${{ steps.meta.outputs.version_code }}`)
 
-            - **Direct APK:** `${{ steps.build_apk.outputs.apk_name }}` (or `EasyDesign-latest.apk`)
+            - **Direct APK:** `${{ steps.build_apk.outputs.apk_name }}`
             - **Signing:** ${{ steps.build_apk.outputs.sign_mode }}
             - **Certificate:** `${{ steps.build_apk.outputs.cert_sha256 }}`
             - **Update Compatibility:** Installs cleanly over previous EasyDesign builds signed with the same keystore (keeps all local projects & vault snapshots intact).
-          files: release-apks/*.apk
+          files: release-apks/${{ steps.build_apk.outputs.apk_name }}
           generate_release_notes: true
           make_latest: true
         env:

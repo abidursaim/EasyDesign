@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Restore
@@ -78,6 +79,8 @@ fun BackupCenterSheetContent(
   onToggleAutoBackup: (Boolean) -> Unit,
   onSetAutoBackupInterval: (Int) -> Unit,
   onSetAutoBackupKeepMax: (Int) -> Unit,
+  onPickAutoBackupFolder: () -> Unit,
+  onClearAutoBackupFolder: () -> Unit,
   onRunAutoBackupNow: () -> Unit,
   onExportBackupFile: (encrypt: Boolean, passphrase: String) -> Unit,
   onShareBackupFile: (encrypt: Boolean, passphrase: String) -> Unit,
@@ -242,7 +245,10 @@ fun BackupCenterSheetContent(
               tint = if (autoBackupConfig.enabled) VermilionAccent else MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Column {
-              Text("Auto-Backup (Local Vault)", style = MaterialTheme.typography.titleSmall)
+              val destLabel =
+                if (autoBackupConfig.folderUri.isNotBlank()) autoBackupConfig.folderLabel.ifBlank { "Custom Folder" }
+                else "Local Vault"
+              Text("Auto-Backup ($destLabel)", style = MaterialTheme.typography.titleSmall)
               val lastRunText =
                 if (autoBackupConfig.lastBackupMillis > 0L) {
                   val fmt = SimpleDateFormat("MMM d, HH:mm", Locale.getDefault())
@@ -262,6 +268,68 @@ fun BackupCenterSheetContent(
             onCheckedChange = onToggleAutoBackup,
             modifier = Modifier.testTag("auto_backup_toggle"),
           )
+        }
+
+        // Folder destination selector (always accessible so user can choose before enabling)
+        Surface(
+          shape = RoundedCornerShape(10.dp),
+          color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Icon(
+              Icons.Default.FolderOpen,
+              contentDescription = null,
+              tint = if (autoBackupConfig.folderUri.isNotBlank()) VermilionAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.size(18.dp),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "Backup Folder",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+              Text(
+                text =
+                  if (autoBackupConfig.folderUri.isNotBlank()) {
+                    autoBackupConfig.folderLabel.ifBlank { "Selected Folder" }
+                  } else {
+                    "App Storage (Local Vault)"
+                  },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+              )
+            }
+            if (autoBackupConfig.folderUri.isNotBlank()) {
+              IconButton(
+                onClick = onClearAutoBackupFolder,
+                modifier = Modifier.testTag("auto_backup_clear_folder_button"),
+              ) {
+                Icon(
+                  Icons.Default.Close,
+                  contentDescription = "Use app storage instead",
+                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.size(16.dp),
+                )
+              }
+            }
+            OutlinedButton(
+              onClick = onPickAutoBackupFolder,
+              shape = RoundedCornerShape(50),
+              modifier = Modifier.testTag("auto_backup_pick_folder_button"),
+            ) {
+              Text(
+                if (autoBackupConfig.folderUri.isNotBlank()) "Change" else "Choose",
+                style = MaterialTheme.typography.labelSmall,
+              )
+            }
+          }
         }
 
         if (autoBackupConfig.enabled) {

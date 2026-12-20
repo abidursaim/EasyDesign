@@ -1133,6 +1133,25 @@ class EasyDesignViewModel(application: Application) : AndroidViewModel(applicati
     }
   }
 
+  fun setAutoBackupFolder(uriString: String, label: String) {
+    val cleanLabel = label.ifBlank { "Selected Folder" }
+    val updated = _autoBackupConfig.value.copy(folderUri = uriString, folderLabel = cleanLabel)
+    _autoBackupConfig.value = updated
+    storage.saveAutoBackupConfig(updated)
+    if (updated.enabled && _state.value.projects.isNotEmpty()) {
+      runAutoBackupNow(silent = false)
+    } else {
+      showMessage("Auto-backup folder set to $cleanLabel")
+    }
+  }
+
+  fun clearAutoBackupFolder() {
+    val updated = _autoBackupConfig.value.copy(folderUri = "", folderLabel = "")
+    _autoBackupConfig.value = updated
+    storage.saveAutoBackupConfig(updated)
+    showMessage("Auto-backup switched to Local Vault")
+  }
+
   fun runAutoBackupNow(silent: Boolean = false) {
     val snapshotState = syncActiveProjectInList(_state.value)
     if (snapshotState.projects.isEmpty()) {
@@ -1141,27 +1160,21 @@ class EasyDesignViewModel(application: Application) : AndroidViewModel(applicati
     }
     val cfg = _autoBackupConfig.value
     viewModelScope.launch(Dispatchers.IO) {
-      runCatching {
-        val plainJson = storage.serializeToJson(snapshotState, includeUiPrefs = false)
-        val packed =
-          BackupCrypto.packBackup(
-            plainPayloadJson = plainJson,
-            encrypt = false,
-            passphrase = "",
-            projectCount = snapshotState.projects.size,
-          )
-        val label = "Auto-Backup (${snapshotState.projects.size} projects)"
-        storage.saveSnapshot(label = label, packedBackupText = packed, isAuto = true)
-        storage.pruneAutoSnapshots(cfg.keepMaxCount)
-        val nextCfg = _autoBackupConfig.value.copy(lastBackupMillis = System.currentTimeMillis())
-        _autoBackupConfig.value = nextCfg
-        storage.saveAutoBackupConfig(nextCfg)
-        _snapshots.value = storage.listSnapshots()
-      }.onSuccess {
-        if (!silent) showMessage("Auto-backup saved locally")
-      }.onFailure { err ->
-        if (!silent) showMessage("Auto-backup failed: ${err.message}")
-      }
+      persistAutoBackup(snapshotState, cfg).fold(
+        onSuccess = { folderErr ->
+          if (!silent) {
+            when {
+              folderErr != null -> showMessage("Saved locally · folder error: $folderErr")
+              cfg.folderUri.isNotBlank() ->
+                showMessage("Auto-backup saved to ${cfg.folderLabel.ifBlank { "folder" }}")
+              else -> showMessage("Auto-backup saved locally")
+            }
+          }
+        },
+        onFailure = { err ->
+          if (!silent) showMessage("Auto-backup failed: ${err.message}")
+        },
+      )
     }
   }
 
@@ -1182,24 +1195,45 @@ class EasyDesignViewModel(application: Application) : AndroidViewModel(applicati
         if (!curCfg.enabled) return@launch
         val freshState = syncActiveProjectInList(_state.value)
         if (freshState.projects.isEmpty()) return@launch
-        runCatching {
-          val plainJson = storage.serializeToJson(freshState, includeUiPrefs = false)
-          val packed =
-            BackupCrypto.packBackup(
-              plainPayloadJson = plainJson,
-              encrypt = false,
-              passphrase = "",
-              projectCount = freshState.projects.size,
-            )
-          val label = "Auto-Backup (${freshState.projects.size} projects)"
-          storage.saveSnapshot(label = label, packedBackupText = packed, isAuto = true)
-          storage.pruneAutoSnapshots(curCfg.keepMaxCount)
-          val nextCfg = curCfg.copy(lastBackupMillis = System.currentTimeMillis())
-          _autoBackupConfig.value = nextCfg
-          storage.saveAutoBackupConfig(nextCfg)
-          _snapshots.value = storage.listSnapshots()
-        }
+        persistAutoBackup(freshState, curCfg)
       }
+  }
+
+  private fun persistAutoBackup(
+    snapshotState: EasyDesignState,
+    cfg: AutoBackupConfig,
+  ): Result<String?> {
+    return runCatching {
+      val plainJson = storage.serializeToJson(snapshotState, includeUiPrefs = false)
+      val packed =
+        BackupCrypto.packBackup(
+          plainPayloadJson = plainJson,
+          encrypt = false,
+          passphrase = "",
+          projectCount = snapshotState.projects.size,
+        )
+      val label = "Auto-Backup (${snapshotState.projects.size} projects)"
+      storage.saveSnapshot(label = label, packedBackupText = packed, isAuto = true)
+      storage.pruneAutoSnapshots(cfg.keepMaxCount)
+      val folderErr =
+        if (cfg.folderUri.isNotBlank()) {
+          storage
+            .writeAutoBackupToFolder(
+              folderUriString = cfg.folderUri,
+              packedBackupText = packed,
+              keepMaxCount = cfg.keepMaxCount,
+            )
+            .exceptionOrNull()
+            ?.message
+        } else {
+          null
+        }
+      val nextCfg = _autoBackupConfig.value.copy(lastBackupMillis = System.currentTimeMillis())
+      _autoBackupConfig.value = nextCfg
+      storage.saveAutoBackupConfig(nextCfg)
+      _snapshots.value = storage.listSnapshots()
+      folderErr
+    }
   }
 
   fun buildBackupPayload(

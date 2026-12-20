@@ -243,7 +243,7 @@ fun Room3DView(
     }
   }
   val pillPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
-  val pillBgArgb = if (dark) android.graphics.Color.argb(210, 26, 29, 33) else android.graphics.Color.argb(228, 240, 242, 245)
+  val pillBgArgb = if (dark) android.graphics.Color.argb(232, 23, 23, 26) else android.graphics.Color.argb(238, 255, 255, 255)
 
   Box(modifier = modifier.fillMaxSize()) {
     AndroidView(
@@ -367,12 +367,21 @@ private fun DrawScope.drawProjectedDimensionLine(
 
   val fm = labelPaint.fontMetrics
   val baseline = ty - (fm.ascent + fm.descent) / 2f
-  // Subtle borderless studio-colored text halo for maximum legibility over wood/glass without boxy pills
-  labelPaint.style = Paint.Style.STROKE
-  labelPaint.strokeWidth = 7f
-  labelPaint.strokeJoin = Paint.Join.ROUND
-  labelPaint.color = pillBgArgb
-  drawContext.canvas.nativeCanvas.drawText(line.label, tx, baseline, labelPaint)
+  val textW = labelPaint.measureText(line.label)
+  if (line.showLabelBackdrop) {
+    val padH = 10f
+    val padV = 5f
+    val halfH = (fm.descent - fm.ascent) / 2f
+    val rect = RectF(tx - textW / 2f - padH, ty - halfH - padV, tx + textW / 2f + padH, ty + halfH + padV)
+    pillPaint.style = Paint.Style.FILL
+    pillPaint.color = pillBgArgb
+    drawContext.canvas.nativeCanvas.drawRoundRect(rect, 10f, 10f, pillPaint)
+    pillPaint.style = Paint.Style.STROKE
+    pillPaint.strokeWidth = 1.6f
+    pillPaint.color = line.colorArgb
+    pillPaint.alpha = 110
+    drawContext.canvas.nativeCanvas.drawRoundRect(rect, 10f, 10f, pillPaint)
+  }
   labelPaint.style = Paint.Style.FILL
   labelPaint.color = line.colorArgb
   drawContext.canvas.nativeCanvas.drawText(line.label, tx, baseline, labelPaint)

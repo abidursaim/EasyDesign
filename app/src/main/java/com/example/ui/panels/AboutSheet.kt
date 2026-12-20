@@ -1,6 +1,7 @@
 package com.example.ui.panels
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,12 +50,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
+import com.example.R
 import com.example.data.AppReleaseInfo
 import com.example.data.UpdateConfig
 import com.example.data.UpdateState
@@ -139,19 +143,16 @@ fun AboutSheetContent(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
           ) {
             Surface(
-              shape = RoundedCornerShape(10.dp),
-              color = VermilionAccent.copy(alpha = 0.14f),
-              border = BorderStroke(1.dp, VermilionAccent.copy(alpha = 0.4f)),
-              modifier = Modifier.size(48.dp),
+              shape = RoundedCornerShape(12.dp),
+              color = Color.White,
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+              modifier = Modifier.size(54.dp),
             ) {
-              Box(contentAlignment = Alignment.Center) {
-                Icon(
-                  Icons.Default.Architecture,
-                  contentDescription = null,
-                  tint = VermilionAccent,
-                  modifier = Modifier.size(26.dp),
-                )
-              }
+              Image(
+                painter = painterResource(R.drawable.app_logo),
+                contentDescription = "EasyDesign Logo",
+                modifier = Modifier.size(54.dp).clip(RoundedCornerShape(12.dp)),
+              )
             }
             Column {
               Text(

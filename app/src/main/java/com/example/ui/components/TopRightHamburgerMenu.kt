@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -55,11 +56,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
+import com.example.R
 import com.example.model.AppScreen
 import com.example.model.MeasurementUnit
 import com.example.model.ThemeMode
@@ -146,13 +150,23 @@ fun TopRightHamburgerDrawer(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
           ) {
-            Column {
-              Text("EasyDesign Menu", style = MaterialTheme.typography.titleMedium)
-              Text(
-                activeProjectName,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              Image(
+                painter = painterResource(R.drawable.app_logo),
+                contentDescription = "EasyDesign Logo",
+                modifier = Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)),
               )
+              Column {
+                Text("EasyDesign Menu", style = MaterialTheme.typography.titleMedium)
+                Text(
+                  activeProjectName,
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
             }
             IconButton(
               onClick = onDismiss,
@@ -315,7 +329,7 @@ fun TopRightHamburgerDrawer(
           DrawerMenuItem(
             icon = Icons.Default.Lightbulb,
             title = "Quick Guides & Tips",
-            subtitle = "Double-tap spaces, doors, currency & CAD",
+            subtitle = "Double-tap edit, doors, currency & CAD",
             testTag = "drawer_guides",
             onClick = {
               onDismiss()

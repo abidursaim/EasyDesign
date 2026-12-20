@@ -143,6 +143,8 @@ data class AutoBackupConfig(
   val intervalMinutes: Int = 15, // 0 = every change (debounced), 5, 15, 60
   val keepMaxCount: Int = 10,
   val lastBackupMillis: Long = 0L,
+  val folderUri: String = "",
+  val folderLabel: String = "",
 )
 
 data class RoomConfig(

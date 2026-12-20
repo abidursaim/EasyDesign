@@ -14,7 +14,9 @@ val StudioLightMuted = Color(0xFF6E6E80)        // Secondary labels
 val StudioDarkCanvas = Color(0xFF19191B)        // Deep matte charcoal drafting canvas
 val StudioDarkSurface = Color(0xFF171717)       // Header & floating panels
 val StudioDarkSurfaceElevated = Color(0xFF2F2F2F) // Elevated pills & tracks
-val StudioDarkBorder = Color(0x1AFFFFFF)        // 10% white hairline border
+val StudioDarkBorder = Color.Transparent          // Borderless dark surfaces (no white hairline)
+val StudioDarkGridMinor = Color(0xFF232327)       // Subtle 2D drafting minor grid in dark theme
+val StudioDarkGridMajor = Color(0xFF2E2E34)       // Subtle 2D drafting major grid in dark theme
 val StudioDarkText = Color(0xFFECECEC)          // Crisp off-white text
 val StudioDarkMuted = Color(0xFF9B9BA8)         // Secondary muted text
 

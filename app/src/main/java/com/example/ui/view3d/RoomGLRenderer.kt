@@ -91,9 +91,9 @@ class RoomGLRenderer(
       CameraPreset.ISOMETRIC -> {
         azimuthDeg = 38f
         elevationDeg = 31f
-        distanceFt = (maxSpan * 1.88f).coerceAtLeast(11.2f)
+        distanceFt = (maxSpan * 1.72f).coerceAtLeast(11f)
         targetX = 0f
-        targetY = wh * 0.42f
+        targetY = wh * 0.34f
         targetZ = 0f
       }
       CameraPreset.TOP_DOWN -> {
@@ -169,11 +169,11 @@ class RoomGLRenderer(
 
   override fun onDrawFrame(gl: GL10?) {
     val dark = isDarkThemeProvider()
-    // Warm architectural studio backdrop matching the diorama render
+    // Clean drafting backdrop matching StudioDarkCanvas / StudioLightCanvas
     if (dark) {
-      GLES20.glClearColor(0.102f, 0.114f, 0.129f, 1f) // #1A1D21
+      GLES20.glClearColor(0.098f, 0.098f, 0.106f, 1f) // #19191B
     } else {
-      GLES20.glClearColor(0.878f, 0.886f, 0.898f, 1f) // #E0E2E5
+      GLES20.glClearColor(0.984f, 0.984f, 0.984f, 1f) // #FBFBFB
     }
     GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
 
@@ -207,69 +207,49 @@ class RoomGLRenderer(
     val wh = room.wallHeightIn / 12f
     val noEdge = floatArrayOf(0f, 0f, 0f, 0f)
 
-    // 0. Soft floating studio drop shadow under the concrete diorama slab
-    GLES20.glDepthMask(false)
+    // 1. Clean thin architectural floor base matching the drafting theme
     val slabW = rw + wallThickness * 2f
     val slabL = rl + wallThickness * 2f
-    val dropAlpha = if (dark) 0.28f else 0.10f
-    drawBox(0.18f, -0.40f, 0.22f, slabW * 1.12f, 0.02f, slabL * 1.12f, floatArrayOf(0f, 0f, 0f, dropAlpha * 0.45f), noEdge, textures.whiteTexId, false, false, 1f)
-    drawBox(0.10f, -0.39f, 0.14f, slabW * 1.05f, 0.02f, slabL * 1.05f, floatArrayOf(0f, 0f, 0f, dropAlpha * 0.85f), noEdge, textures.whiteTexId, false, false, 1f)
-    GLES20.glDepthMask(true)
+    val baseColor = if (dark) floatArrayOf(0.145f, 0.145f, 0.16f, 1f) else floatArrayOf(0.91f, 0.91f, 0.92f, 1f)
+    val baseEdge = if (dark) floatArrayOf(0.26f, 0.27f, 0.30f, 0.75f) else floatArrayOf(0.75f, 0.76f, 0.78f, 0.85f)
+    drawBox(0f, -0.07f, 0f, slabW, 0.12f, slabL, baseColor, baseEdge, textures.whiteTexId, true, true, 1f)
 
-    // 1. Concrete foundation slab base
-    val slabSideColor = if (dark) floatArrayOf(0.24f, 0.26f, 0.28f, 1f) else floatArrayOf(0.68f, 0.69f, 0.70f, 1f)
-    val slabEdge = if (dark) floatArrayOf(0.15f, 0.16f, 0.18f, 0.9f) else floatArrayOf(0.45f, 0.46f, 0.48f, 0.75f)
-    drawBox(0f, -0.20f, 0f, slabW, 0.36f, slabL, slabSideColor, slabEdge, textures.concreteDarkTexId, true, true, 1.5f)
+    // 1b. Clean drafting interior floor surface
+    val floorColor = if (dark) floatArrayOf(0.137f, 0.137f, 0.153f, 1f) else floatArrayOf(1f, 1f, 1f, 1f)
+    drawBox(0f, -0.005f, 0f, rw, 0.02f, rl, floorColor, noEdge, textures.whiteTexId, true, false, 1f)
 
-    // 1b. Polished concrete interior floor surface
-    val floorTex = if (dark) textures.concreteDarkTexId else textures.concreteLightTexId
-    drawBox(0f, -0.01f, 0f, rw, 0.04f, rl, floatArrayOf(1f, 1f, 1f, 1f), noEdge, floorTex, true, false, 1.6f)
-
-    // 2. Subtle architectural floor grid lines (kept faint so concrete sheen breathes)
+    // 2. Crisp architectural floor grid lines
     drawFloorGrid(room, dark)
 
-    // 2b. Soft contact shadows + wall-floor ambient occlusion strips
+    // 2b. Subtle contact shadows under placed objects
     GLES20.glDepthMask(false)
     val wallDefs = buildWallSegments(room, current.shutter, camX, camZ)
-    val aoColor = floatArrayOf(0f, 0f, 0f, if (dark) 0.22f else 0.10f)
-    for (seg in wallDefs.filter { !it.isCutaway }) {
-      if (seg.sx > seg.sz) {
-        drawBox(seg.cx, 0.016f, seg.cz, seg.sx, 0.01f, seg.sz + 0.55f, aoColor, noEdge, textures.whiteTexId, false, false, 1f)
-      } else {
-        drawBox(seg.cx, 0.016f, seg.cz, seg.sx + 0.55f, 0.01f, seg.sz, aoColor, noEdge, textures.whiteTexId, false, false, 1f)
-      }
-    }
-
-    val shadowBase = if (dark) 0.22f else 0.09f
+    val shadowBase = if (dark) 0.16f else 0.055f
     for (obj in current.objects) {
       val ox = obj.xIn / 12f - rw / 2f + (obj.effectiveWidthIn / 12f) / 2f
       val oz = obj.yIn / 12f - rl / 2f + (obj.effectiveDepthIn / 12f) / 2f
       val sx = obj.effectiveWidthIn / 12f
       val sz = obj.effectiveDepthIn / 12f
-      val elevShift = (obj.elevationIn / 12f) * 0.08f + 0.10f
-      // Outer soft penumbra + inner contact shadow
-      drawBox(ox + elevShift, 0.018f, oz + elevShift, sx * 1.12f, 0.008f, sz * 1.12f, floatArrayOf(0f, 0f, 0f, shadowBase * 0.55f), noEdge, textures.whiteTexId, false, false, 1f)
-      drawBox(ox + elevShift * 0.4f, 0.020f, oz + elevShift * 0.4f, sx * 1.03f, 0.008f, sz * 1.03f, floatArrayOf(0f, 0f, 0f, shadowBase), noEdge, textures.whiteTexId, false, false, 1f)
+      val elevShift = (obj.elevationIn / 12f) * 0.05f + 0.06f
+      drawBox(ox + elevShift * 0.5f, 0.014f, oz + elevShift * 0.5f, sx * 1.04f, 0.008f, sz * 1.04f, floatArrayOf(0f, 0f, 0f, shadowBase), noEdge, textures.whiteTexId, false, false, 1f)
     }
     GLES20.glDepthMask(true)
 
-    // 3. Solid warm matte plaster walls (back walls + shutter wall full-height, non-shutter camera wall cut cleanly)
-    val plasterTex = if (dark) textures.plasterDarkTexId else textures.plasterLightTexId
-    val wallTint = if (dark) floatArrayOf(0.92f, 0.94f, 0.96f, 1f) else floatArrayOf(0.99f, 0.98f, 0.96f, 1f)
-    val wallEdge = if (dark) floatArrayOf(0.32f, 0.34f, 0.38f, 0.9f) else floatArrayOf(0.68f, 0.65f, 0.60f, 0.72f)
-    val capTint = if (dark) floatArrayOf(0.36f, 0.38f, 0.42f, 1f) else floatArrayOf(0.96f, 0.95f, 0.92f, 1f)
+    // 3. Clean crisp drafting walls (shutter wall stays full-height so all shutter options remain visible)
+    val wallTint = if (dark) floatArrayOf(0.165f, 0.165f, 0.18f, 1f) else floatArrayOf(0.957f, 0.957f, 0.961f, 1f)
+    val wallEdge = if (dark) floatArrayOf(0.32f, 0.34f, 0.38f, 0.85f) else floatArrayOf(0.76f, 0.77f, 0.79f, 0.85f)
+    val capTint = if (dark) floatArrayOf(0.22f, 0.22f, 0.24f, 1f) else floatArrayOf(0.90f, 0.90f, 0.91f, 1f)
 
     for (seg in wallDefs) {
       if (!seg.isCutaway) {
-        drawBox(seg.cx, seg.cy, seg.cz, seg.sx, seg.sy, seg.sz, wallTint, wallEdge, plasterTex, true, true, 1.4f)
-        // Bright crisp top wall coping rim
+        drawBox(seg.cx, seg.cy, seg.cz, seg.sx, seg.sy, seg.sz, wallTint, wallEdge, textures.whiteTexId, true, true, 1f)
         if (seg.sy >= wh * 0.95f) {
-          drawBox(seg.cx, seg.cy + seg.sy / 2f + 0.015f, seg.cz, seg.sx, 0.03f, seg.sz, capTint, wallEdge, textures.whiteTexId, true, false, 1f)
+          drawBox(seg.cx, seg.cy + seg.sy / 2f + 0.012f, seg.cz, seg.sx, 0.024f, seg.sz, capTint, wallEdge, textures.whiteTexId, true, false, 1f)
         }
       } else {
-        // Low architectural cutaway curb along the open side for crisp diorama framing
-        val curbH = 0.22f
-        drawBox(seg.cx, curbH / 2f, seg.cz, seg.sx, curbH, seg.sz, slabSideColor, wallEdge, plasterTex, true, true, 1f)
+        // Low subtle cutaway curb along open side
+        val curbH = 0.14f
+        drawBox(seg.cx, curbH / 2f, seg.cz, seg.sx, curbH, seg.sz, baseColor, wallEdge, textures.whiteTexId, true, true, 1f)
       }
     }
 

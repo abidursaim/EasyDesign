@@ -125,7 +125,7 @@ fun ContextualInspectorCard(
         )
         Text(
           text =
-            "${UnitFormat.formatObjectSizeTag(obj.effectiveWidthIn, obj.effectiveDepthIn, measurementUnit)} · Double-tap spaces",
+            "${UnitFormat.formatObjectSizeTag(obj.effectiveWidthIn, obj.effectiveDepthIn, measurementUnit)} · Double-tap to edit",
           style = MaterialTheme.typography.labelSmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           maxLines = 1,

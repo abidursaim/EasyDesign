@@ -2,6 +2,8 @@ package com.example.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.net.Uri
+import android.provider.DocumentsContract
 import com.example.domain.GeometryEngine
 import com.example.model.AiConfig
 import com.example.model.AiProviderType
@@ -24,6 +26,9 @@ import com.example.model.ThemeMode
 import com.example.model.ViewMode
 import com.example.model.WallSide
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
@@ -118,6 +123,8 @@ class LayoutStorage(private val context: Context) {
       intervalMinutes = prefs.getInt(KEY_AUTO_BACKUP_INTERVAL, 15),
       keepMaxCount = prefs.getInt(KEY_AUTO_BACKUP_KEEP_MAX, 10).coerceIn(3, 50),
       lastBackupMillis = prefs.getLong(KEY_AUTO_BACKUP_LAST_MS, 0L),
+      folderUri = prefs.getString(KEY_AUTO_BACKUP_FOLDER_URI, "") ?: "",
+      folderLabel = prefs.getString(KEY_AUTO_BACKUP_FOLDER_LABEL, "") ?: "",
     )
   }
 
@@ -128,6 +135,8 @@ class LayoutStorage(private val context: Context) {
       .putInt(KEY_AUTO_BACKUP_INTERVAL, config.intervalMinutes)
       .putInt(KEY_AUTO_BACKUP_KEEP_MAX, config.keepMaxCount.coerceIn(3, 50))
       .putLong(KEY_AUTO_BACKUP_LAST_MS, config.lastBackupMillis)
+      .putString(KEY_AUTO_BACKUP_FOLDER_URI, config.folderUri)
+      .putString(KEY_AUTO_BACKUP_FOLDER_LABEL, config.folderLabel)
       .apply()
   }
 
@@ -215,6 +224,66 @@ class LayoutStorage(private val context: Context) {
     val autoSnaps = listSnapshots().filter { it.isAuto }
     if (autoSnaps.size <= keepMax) return
     autoSnaps.drop(keepMax.coerceAtLeast(1)).forEach { deleteSnapshot(it.id) }
+  }
+
+  fun writeAutoBackupToFolder(
+    folderUriString: String,
+    packedBackupText: String,
+    keepMaxCount: Int,
+  ): Result<String> {
+    return runCatching {
+      val treeUri = Uri.parse(folderUriString)
+      val resolver = context.contentResolver
+      val parentDocId = DocumentsContract.getTreeDocumentId(treeUri)
+      val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, parentDocId)
+      val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+      val fileName = "$AUTO_BACKUP_FILE_PREFIX$stamp.json"
+      val newFileUri =
+        DocumentsContract.createDocument(resolver, parentDocUri, "application/json", fileName)
+          ?: error("Could not create backup file in selected folder")
+      resolver.openOutputStream(newFileUri)?.use { out ->
+        out.write(packedBackupText.toByteArray(Charsets.UTF_8))
+      } ?: error("Could not open selected folder for writing")
+      pruneAutoBackupsInFolder(treeUri, keepMaxCount)
+      fileName
+    }
+  }
+
+  private fun pruneAutoBackupsInFolder(treeUri: Uri, keepMax: Int) {
+    val safeKeep = keepMax.coerceAtLeast(1)
+    runCatching {
+      val resolver = context.contentResolver
+      val parentDocId = DocumentsContract.getTreeDocumentId(treeUri)
+      val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
+      val projection =
+        arrayOf(
+          DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+          DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+          DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+        )
+      val matches = mutableListOf<Triple<String, String, Long>>()
+      resolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+        val idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+        val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+        val modIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+        while (cursor.moveToNext()) {
+          val docId = if (idIdx >= 0) cursor.getString(idIdx) else continue
+          val name = if (nameIdx >= 0) cursor.getString(nameIdx) ?: "" else ""
+          val mod = if (modIdx >= 0 && !cursor.isNull(modIdx)) cursor.getLong(modIdx) else 0L
+          if (name.startsWith(AUTO_BACKUP_FILE_PREFIX)) {
+            matches.add(Triple(docId, name, mod))
+          }
+        }
+      }
+      if (matches.size <= safeKeep) return
+      matches
+        .sortedWith(compareByDescending<Triple<String, String, Long>> { it.third }.thenByDescending { it.second })
+        .drop(safeKeep)
+        .forEach { (docId, _, _) ->
+          val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+          DocumentsContract.deleteDocument(resolver, docUri)
+        }
+    }
   }
 
   fun readSnapshotContent(snapshotId: String): String? {
@@ -614,6 +683,9 @@ class LayoutStorage(private val context: Context) {
     private const val KEY_AUTO_BACKUP_INTERVAL = "auto_backup_interval_min"
     private const val KEY_AUTO_BACKUP_KEEP_MAX = "auto_backup_keep_max"
     private const val KEY_AUTO_BACKUP_LAST_MS = "auto_backup_last_ms"
+    private const val KEY_AUTO_BACKUP_FOLDER_URI = "auto_backup_folder_uri"
+    private const val KEY_AUTO_BACKUP_FOLDER_LABEL = "auto_backup_folder_label"
+    private const val AUTO_BACKUP_FILE_PREFIX = "easydesign_autobackup_"
     private const val KEY_UPDATE_AUTO_CHECK = "update_auto_check"
     private const val KEY_UPDATE_REPO_SLUG = "update_repo_slug"
     private const val KEY_CURRENCY_USER_SELECTED = "currency_user_selected"

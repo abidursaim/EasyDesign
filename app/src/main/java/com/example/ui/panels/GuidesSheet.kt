@@ -90,9 +90,9 @@ fun GuidesSheetContent(
       GuideItemCard(
         icon = Icons.Default.TouchApp,
         accent = VermilionAccent,
-        title = "Double-Tap Objects to Reveal Spaces",
+        title = "Double-Tap Objects to Edit",
         body =
-          "Double-tap any item in 2D or 3D to toggle spacing lines from that item to every other object. Single-tap selects it and reveals a compact bar—tap Tune to open full editing without blocking your floor plan.",
+          "Double-tap any item in 2D or 3D to open the full Edit Sheet for dimensions, color, price, rotation, nudge, and 4-way clearance. Single-tap selects it and reveals a compact quick bar.",
       )
       GuideItemCard(
         icon = Icons.Default.CompareArrows,

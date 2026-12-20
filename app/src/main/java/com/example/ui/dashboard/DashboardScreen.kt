@@ -2,6 +2,7 @@ package com.example.ui.dashboard
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -88,11 +89,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
+import com.example.R
 import com.example.model.LayoutProject
 import com.example.model.MeasurementUnit
 import com.example.model.ProjectCategory
@@ -192,6 +195,13 @@ fun DashboardScreen(
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+              Image(
+                painter = painterResource(R.drawable.app_logo),
+                contentDescription = "EasyDesign Logo",
+                modifier =
+                  Modifier.size(30.dp)
+                    .clip(RoundedCornerShape(7.dp)),
+              )
               Text("EasyDesign", style = MaterialTheme.typography.titleLarge)
               Surface(
                 shape = RoundedCornerShape(6.dp),
@@ -398,7 +408,7 @@ fun DashboardScreen(
                   modifier = Modifier.size(18.dp),
                 )
                 Text(
-                  "Guide: Double-tap items in 2D/3D to reveal gaps · Tap for quick tips",
+                  "Guide: Double-tap items in 2D/3D to edit · Tap for quick tips",
                   style = MaterialTheme.typography.bodySmall,
                   color = MaterialTheme.colorScheme.onSurface,
                   modifier = Modifier.weight(1f),

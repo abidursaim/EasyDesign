@@ -72,6 +72,8 @@ import com.example.model.WallSide
 import com.example.ui.theme.ClearanceAmber
 import com.example.ui.theme.ClearanceGreen
 import com.example.ui.theme.ClearanceRed
+import com.example.ui.theme.StudioDarkGridMajor
+import com.example.ui.theme.StudioDarkGridMinor
 import com.example.ui.theme.VermilionAccent
 import kotlin.math.abs
 import kotlin.math.max
@@ -94,7 +96,6 @@ fun FloorPlan2DView(
   onNudgeSelected: (Int, Int) -> Unit,
   onRotateSelected: (String) -> Unit,
   onToggleSnap: () -> Unit,
-  topOverlayPadding: androidx.compose.ui.unit.Dp = 0.dp,
   modifier: Modifier = Modifier,
 ) {
   val colorScheme = MaterialTheme.colorScheme
@@ -111,14 +112,12 @@ fun FloorPlan2DView(
   var snapGuideX by remember { mutableStateOf<Int?>(null) }
   var snapGuideY by remember { mutableStateOf<Int?>(null) }
 
-  val topPadPx = with(androidx.compose.ui.platform.LocalDensity.current) { topOverlayPadding.toPx() }
-
   fun fitRoomToView(size: IntSize, room: RoomConfig) {
     if (size.width <= 0 || size.height <= 0) return
     val padLeft = 58f
-    val padTop = 48f + topPadPx
+    val padTop = 44f
     val padRight = 20f
-    val padBottom = 88f // Breathing room above floating 5-icon studio bottom bar
+    val padBottom = 16f // Dock & inspector live below viewport so canvas uses maximum area
     val availW = (size.width - padLeft - padRight).coerceAtLeast(100f)
     val availH = (size.height - padTop - padBottom).coerceAtLeast(100f)
     val sx = availW / room.widthIn.toFloat()
@@ -167,8 +166,8 @@ fun FloorPlan2DView(
   val wallStroke = colorScheme.onBackground
   val dotColor = colorScheme.onSurfaceVariant.copy(alpha = if (state.isDarkTheme) 0.16f else 0.14f)
   val crosshairColor = colorScheme.onSurfaceVariant.copy(alpha = if (state.isDarkTheme) 0.25f else 0.22f)
-  val minorGridColor = colorScheme.outline.copy(alpha = 0.50f)
-  val majorGridColor = colorScheme.outline.copy(alpha = 0.90f)
+  val minorGridColor = if (state.isDarkTheme) StudioDarkGridMinor else colorScheme.outline.copy(alpha = 0.50f)
+  val majorGridColor = if (state.isDarkTheme) StudioDarkGridMajor else colorScheme.outline.copy(alpha = 0.90f)
   val rulerTextColor = colorScheme.onSurfaceVariant.toArgb()
   val shutterColor = colorScheme.tertiary
 
@@ -698,11 +697,9 @@ fun FloorPlan2DView(
       }
     }
 
-    // Slim hairline canvas utility pills (Top-Start, cleanly below floating header stack)
+    // Slim hairline canvas utility pills (Top-Start)
     Row(
-      modifier =
-        Modifier.align(Alignment.TopStart)
-          .padding(start = 8.dp, end = 8.dp, top = topOverlayPadding + 4.dp),
+      modifier = Modifier.align(Alignment.TopStart).padding(horizontal = 8.dp, vertical = 0.dp),
       horizontalArrangement = Arrangement.spacedBy(5.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {

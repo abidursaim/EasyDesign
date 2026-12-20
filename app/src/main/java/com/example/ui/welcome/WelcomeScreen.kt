@@ -2,6 +2,7 @@ package com.example.ui.welcome
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -55,6 +56,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -62,9 +64,11 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
+import com.example.R
 import com.example.model.CurrencyOption
 import com.example.model.MeasurementUnit
 import com.example.model.ThemeMode
@@ -123,25 +127,24 @@ fun WelcomeScreen(
         horizontalArrangement = Arrangement.SpaceBetween,
       ) {
         Surface(
-          shape = RoundedCornerShape(6.dp),
-          color = VermilionAccent.copy(alpha = 0.12f),
-          border = BorderStroke(1.dp, VermilionAccent.copy(alpha = 0.35f)),
+          shape = RoundedCornerShape(8.dp),
+          color = MaterialTheme.colorScheme.surfaceVariant,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         ) {
           Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
           ) {
-            Icon(
-              Icons.Default.Architecture,
-              contentDescription = null,
-              tint = VermilionAccent,
-              modifier = Modifier.size(15.dp),
+            Image(
+              painter = painterResource(R.drawable.app_logo),
+              contentDescription = "EasyDesign Logo",
+              modifier = Modifier.size(20.dp).clip(RoundedCornerShape(4.dp)),
             )
             Text(
               "EasyDesign · v${BuildConfig.VERSION_NAME}",
               style = MaterialTheme.typography.labelMedium,
-              color = VermilionAccent,
+              color = MaterialTheme.colorScheme.onSurface,
             )
           }
         }
@@ -378,7 +381,7 @@ private fun WelcomePageFeatures() {
     icon = Icons.Default.CompareArrows,
     accent = VermilionAccent,
     title = "2D Floor Plan, 3D Cutaway & Select 2+",
-    body = "Switch cleanly between full-width 2D, 3D, and Split views. Use Select 2+ to measure gaps between multiple objects, pick Overall/Nearest/Endings/All, or double-tap any item to reveal spaces.",
+    body = "Switch cleanly between full-width 2D, 3D, and Split views. Use Select 2+ to measure gaps between multiple objects, pick Overall/Nearest/Endings/All, or double-tap any item to edit.",
   )
   WelcomeFeatureCard(
     icon = Icons.Default.DoorFront,
