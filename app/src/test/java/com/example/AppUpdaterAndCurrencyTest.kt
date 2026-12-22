@@ -66,6 +66,55 @@ class AppUpdaterAndCurrencyTest {
   }
 
   @Test
+  fun `app updater parses versionCode, SHA-256 digest, releases list fallback, and trusts only HTTPS GitHub hosts`() {
+    val digest = "a".repeat(64)
+    val bodySha = "b".repeat(64)
+    val listJson =
+      """
+      [
+        {
+          "tag_name": "v1.8.0-draft",
+          "draft": true,
+          "prerelease": false,
+          "assets": [
+            {"name": "EasyDesign-v1.8.0.apk", "browser_download_url": "https://github.com/o/r/releases/download/v1.8.0/EasyDesign-v1.8.0.apk", "size": 5000000}
+          ]
+        },
+        {
+          "tag_name": "v1.7.1-rc1",
+          "draft": false,
+          "prerelease": true,
+          "assets": [
+            {"name": "EasyDesign-v1.7.1-rc1.apk", "browser_download_url": "https://github.com/o/r/releases/download/v1.7.1/EasyDesign-v1.7.1.apk", "size": 5000000}
+          ]
+        },
+        {
+          "tag_name": "v1.7.0",
+          "draft": false,
+          "prerelease": false,
+          "body": "## EasyDesign v1.7.0 (versionCode `8`)\n- **APK SHA-256:** `$bodySha`",
+          "assets": [
+            {"name": "EasyDesign-v1.7.0.apk", "browser_download_url": "https://github.com/o/r/releases/download/v1.7.0/EasyDesign-v1.7.0.apk", "size": 8000000, "digest": "sha256:$digest"}
+          ]
+        }
+      ]
+      """.trimIndent()
+
+    val chosen = AppUpdater.parseReleasesListJson(listJson, preferReleaseApk = false).getOrThrow()
+    assertEquals("v1.7.0", chosen.tagName)
+    assertEquals(8, chosen.versionCode)
+    assertEquals(digest, chosen.expectedSha256)
+    assertTrue(AppUpdater.isNewerRelease(chosen, currentVersion = "1.7.0", currentVersionCode = 7))
+    assertFalse(AppUpdater.isNewerRelease(chosen, currentVersion = "1.7.0", currentVersionCode = 8))
+
+    assertEquals(bodySha, AppUpdater.parseSha256FromRelease("", "APK SHA-256: `$bodySha`"))
+    assertTrue(AppUpdater.isTrustedGitHubUrl("https://github.com/owner/EasyDesign/releases/download/v1.7.0/app.apk"))
+    assertTrue(AppUpdater.isTrustedGitHubUrl("https://objects.githubusercontent.com/github-production-release-asset/123"))
+    assertFalse(AppUpdater.isTrustedGitHubUrl("http://github.com/owner/EasyDesign/releases/download/v1.7.0/app.apk"))
+    assertFalse(AppUpdater.isTrustedGitHubUrl("https://evil.example.com/app.apk"))
+  }
+
+  @Test
   fun `currency detector resolves preset and custom currencies reliably`() {
     val bd = CurrencyDetector.resolveFromCountryIso("BD", "SIM")
     assertNotNull(bd)

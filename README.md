@@ -77,7 +77,7 @@ Every push to `main`/`master`, tag push (`v*`), or manual dispatch runs [`.githu
 1. Restore the **shared signing keystore** (`secrets.KEYSTORE_BASE64` when set, otherwise `debug.keystore.base64` committed to the repo) so every new build has the **exact same SHA-256 certificate** and installs smoothly **right over existing EasyDesign installs** without uninstalling or losing saved projects.
 2. Execute the full JVM unit & Robolectric test suite (`./gradlew :app:testDebugUnitTest`).
 3. Build and upload a single `EasyDesign-v<version>.apk` (or `-release.apk` when release secrets are configured) as a **GitHub Actions Artifact** and on **GitHub Releases** (along with `versionCode`, `versionName`, and the certificate SHA-256 fingerprint).
-4. Inside EasyDesign (**About → App Updates**), enable auto-check to download new release APKs with progress and self-install in place.
+4. Inside EasyDesign (**About → App Updates**), builds from GitHub Actions automatically connect to the main source repository (`UPDATE_REPO`), verify HTTPS GitHub downloads + APK SHA-256 digests, and download & install updates cleanly in place.
 
 ---
 

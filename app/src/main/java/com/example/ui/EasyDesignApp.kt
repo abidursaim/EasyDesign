@@ -74,6 +74,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -89,6 +90,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.UpdateState
@@ -234,6 +238,17 @@ fun EasyDesignApp(viewModel: EasyDesignViewModel = viewModel()) {
       }
     runCatching { saveFileLauncher.launch(intent) }
       .onFailure { viewModel.showMessage("Could not open file picker: ${it.message}") }
+  }
+
+  val lifecycleOwner = LocalLifecycleOwner.current
+  DisposableEffect(lifecycleOwner) {
+    val observer = LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_RESUME) {
+        viewModel.onAppResumedForPendingUpdate()
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
   }
 
   val deviceCredentialLauncher =
@@ -1239,6 +1254,7 @@ fun EasyDesignApp(viewModel: EasyDesignViewModel = viewModel()) {
           updateState = updateState,
           onToggleAutoCheckUpdates = viewModel::setAutoCheckUpdates,
           onSaveUpdateRepo = viewModel::setUpdateRepoSlug,
+          onResetUpdateRepo = viewModel::resetUpdateRepoToDefault,
           onCheckForUpdate = { viewModel.checkForAppUpdate(silent = false) },
           onDownloadAndInstall = viewModel::downloadAndInstallUpdate,
           onRetryInstall = viewModel::retryInstallApk,
@@ -1311,8 +1327,16 @@ fun EasyDesignApp(viewModel: EasyDesignViewModel = viewModel()) {
               Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (frac >= 0f) LinearProgressIndicator(progress = { frac }, modifier = Modifier.fillMaxWidth())
                 else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                val mbDown = us.downloadedBytes / (1024f * 1024f)
+                val progressText =
+                  if (us.totalBytes > 0L) {
+                    val mbTotal = us.totalBytes / (1024f * 1024f)
+                    String.format("%.1f / %.1f MB downloaded", mbDown, mbTotal)
+                  } else {
+                    String.format("%.1f MB downloaded", mbDown)
+                  }
                 Text(
-                  String.format("%.1f MB downloaded", us.downloadedBytes / (1024f * 1024f)),
+                  progressText,
                   style = MaterialTheme.typography.bodySmall,
                 )
               }

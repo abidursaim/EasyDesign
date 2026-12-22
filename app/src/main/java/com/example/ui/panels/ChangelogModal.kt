@@ -40,6 +40,7 @@ fun ChangelogDialog(onDismiss: () -> Unit) {
               "Automatic Pre-Restore Safety Snapshot & SAF Folder Picker: saves a local safety snapshot before restoring and lets you pick a custom folder for automatic backups.",
               "Gesture-Safe Bottom-Right + Add Pill: replaced the bottom horizontal dock with a corner floating pill and vertical preset popover so Android gesture navigation never interferes.",
               "Expanded Door & Shutter Library: now supports 16 door, roll-up shutter, glass, and security gate types.",
+              "Auto-Update from Main Source: CI builds now embed the main GitHub source automatically with versionCode checks, releases fallback, HTTPS + SHA-256 verification, and auto-resume install after granting permission.",
             ),
         )
         VersionNoteCard(

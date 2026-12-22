@@ -57,4 +57,6 @@ jobs:
             app/build/test-results/testDebugUnitTest/
 
       - name: Build Debug APK
+        env:
+          UPDATE_REPO: ${{ github.repository }}
         run: ./gradlew assembleDebug

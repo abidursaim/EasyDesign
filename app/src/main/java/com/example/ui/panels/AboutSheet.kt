@@ -76,6 +76,7 @@ fun AboutSheetContent(
   updateState: UpdateState,
   onToggleAutoCheckUpdates: (Boolean) -> Unit,
   onSaveUpdateRepo: (String) -> Unit,
+  onResetUpdateRepo: () -> Unit = {},
   onCheckForUpdate: () -> Unit,
   onDownloadAndInstall: (AppReleaseInfo) -> Unit,
   onRetryInstall: (AppReleaseInfo, String) -> Unit,
@@ -220,6 +221,7 @@ fun AboutSheetContent(
         updateState = updateState,
         onToggleAutoCheckUpdates = onToggleAutoCheckUpdates,
         onSaveUpdateRepo = onSaveUpdateRepo,
+        onResetUpdateRepo = onResetUpdateRepo,
         onCheckForUpdate = onCheckForUpdate,
         onDownloadAndInstall = onDownloadAndInstall,
         onRetryInstall = onRetryInstall,
@@ -325,11 +327,13 @@ private fun AppUpdatesCard(
   updateState: UpdateState,
   onToggleAutoCheckUpdates: (Boolean) -> Unit,
   onSaveUpdateRepo: (String) -> Unit,
+  onResetUpdateRepo: () -> Unit,
   onCheckForUpdate: () -> Unit,
   onDownloadAndInstall: (AppReleaseInfo) -> Unit,
   onRetryInstall: (AppReleaseInfo, String) -> Unit,
 ) {
   var repoInput by remember(updateConfig.repoSlug) { mutableStateOf(updateConfig.repoSlug) }
+  val hasBuiltInDefault = BuildConfig.DEFAULT_UPDATE_REPO.isNotBlank()
 
   Surface(
     shape = RoundedCornerShape(10.dp),
@@ -373,6 +377,20 @@ private fun AppUpdatesCard(
         )
       }
 
+      if (updateConfig.isBuiltInSource && updateConfig.repoSlug.isNotBlank()) {
+        Text(
+          "Connected to built-in main source: ${updateConfig.repoSlug}",
+          style = MaterialTheme.typography.bodySmall,
+          color = ClearanceGreen,
+        )
+      } else if (updateConfig.repoSlug.isBlank()) {
+        Text(
+          "Enter the GitHub repository (owner/repo) publishing EasyDesign releases. Builds from GitHub Actions automatically include their main source.",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+
       Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -391,6 +409,18 @@ private fun AppUpdatesCard(
           modifier = Modifier.height(48.dp).testTag("update_repo_save_button"),
         ) {
           Text("Save")
+        }
+      }
+
+      if (hasBuiltInDefault && !updateConfig.isBuiltInSource) {
+        OutlinedButton(
+          onClick = {
+            repoInput = BuildConfig.DEFAULT_UPDATE_REPO
+            onResetUpdateRepo()
+          },
+          modifier = Modifier.fillMaxWidth().height(48.dp).testTag("update_repo_reset_button"),
+        ) {
+          Text("Reset to Main Source (${BuildConfig.DEFAULT_UPDATE_REPO})")
         }
       }
 
@@ -424,6 +454,13 @@ private fun AppUpdatesCard(
                 style = MaterialTheme.typography.labelLarge,
                 color = VermilionAccent,
               )
+              if (!rel.expectedSha256.isNullOrBlank()) {
+                Text(
+                  "SHA-256 integrity verification enabled",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = ClearanceGreen,
+                )
+              }
               Text(rel.notes.take(240), style = MaterialTheme.typography.bodySmall)
               Button(
                 onClick = { onDownloadAndInstall(rel) },

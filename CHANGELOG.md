@@ -16,6 +16,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - **Custom Auto-Backup Folder (SAF):** Choose and manage a dedicated device folder via Android Storage Access Framework for automatic local backups alongside scheduled interval and retention controls.
 - **Gesture-Safe Bottom-Right `+ Add` Pill:** Replaced the bottom horizontal scrolling objects dock with a floating corner `+ Add` pill opening a compact vertical preset popover so Android edge gesture navigation no longer conflicts with adding objects.
 - **16 Door, Shutter & Gate Types:** Expanded architectural opening options (including perforated roll-up shutter, clear roll shutter, sectional overhead, collapsible grille, and accordion gate) with matching 2D/3D symbols.
+- **Auto-Update from Main Source:** GitHub Actions builds now automatically embed the main repository (`UPDATE_REPO`) into `BuildConfig.DEFAULT_UPDATE_REPO` with auto-check enabled by default, plus `versionCode` tie-breaking, `/releases` fallback for pre-releases, HTTPS GitHub host allowlisting, APK ZIP header + SHA-256 verification, rate-limit messaging, reset-to-default source control, and automatic install resume after granting install permission.
 
 ---
 

@@ -80,6 +80,7 @@ jobs:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          UPDATE_REPO: ${{ github.repository }}
         run: |
           mkdir -p release-apks
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
@@ -100,7 +101,9 @@ jobs:
             SIGN_MODE="Shared Debug Keystore (in-place update compatible)"
           fi
           cp "$APK_SRC" "release-apks/${APK_NAME}"
+          APK_SHA256=$(sha256sum "release-apks/${APK_NAME}" | awk '{print $1}')
           echo "apk_name=${APK_NAME}" >> "$GITHUB_OUTPUT"
+          echo "apk_sha256=${APK_SHA256}" >> "$GITHUB_OUTPUT"
           echo "sign_mode=${SIGN_MODE}" >> "$GITHUB_OUTPUT"
           echo "cert_sha256=${CERT_INFO}" >> "$GITHUB_OUTPUT"
           ls -lh release-apks/
@@ -120,6 +123,7 @@ jobs:
             ## EasyDesign ${{ steps.meta.outputs.tag_name }} (versionCode `${{ steps.meta.outputs.version_code }}`)
 
             - **Direct APK:** `${{ steps.build_apk.outputs.apk_name }}`
+            - **APK SHA-256:** `${{ steps.build_apk.outputs.apk_sha256 }}`
             - **Signing:** ${{ steps.build_apk.outputs.sign_mode }}
             - **Certificate:** `${{ steps.build_apk.outputs.cert_sha256 }}`
             - **Update Compatibility:** Installs cleanly over previous EasyDesign builds signed with the same keystore (keeps all local projects & vault snapshots intact).

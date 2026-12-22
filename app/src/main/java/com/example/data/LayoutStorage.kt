@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.net.Uri
 import android.provider.DocumentsContract
+import com.example.BuildConfig
 import com.example.domain.GeometryEngine
 import com.example.model.AiConfig
 import com.example.model.AiProviderType
@@ -141,18 +142,34 @@ class LayoutStorage(private val context: Context) {
   }
 
   fun loadUpdateConfig(): UpdateConfig {
+    val builtInRepo = AppUpdater.normalizeRepoSlug(BuildConfig.DEFAULT_UPDATE_REPO)
+    val savedRepo = AppUpdater.normalizeRepoSlug(prefs.getString(KEY_UPDATE_REPO_SLUG, "") ?: "")
+    val effectiveRepo = savedRepo.ifEmpty { builtInRepo }
+    val usingBuiltIn = savedRepo.isEmpty() && builtInRepo.isNotEmpty()
+    val defaultAutoCheck = builtInRepo.isNotEmpty()
+    val autoCheck =
+      if (prefs.contains(KEY_UPDATE_AUTO_CHECK)) {
+        prefs.getBoolean(KEY_UPDATE_AUTO_CHECK, defaultAutoCheck)
+      } else {
+        defaultAutoCheck
+      }
     return UpdateConfig(
-      autoCheckEnabled = prefs.getBoolean(KEY_UPDATE_AUTO_CHECK, false),
-      repoSlug = prefs.getString(KEY_UPDATE_REPO_SLUG, "") ?: "",
+      autoCheckEnabled = autoCheck,
+      repoSlug = effectiveRepo,
+      isBuiltInSource = usingBuiltIn,
     )
   }
 
   fun saveUpdateConfig(config: UpdateConfig) {
-    prefs
-      .edit()
-      .putBoolean(KEY_UPDATE_AUTO_CHECK, config.autoCheckEnabled)
-      .putString(KEY_UPDATE_REPO_SLUG, config.repoSlug.trim())
-      .apply()
+    val normalized = AppUpdater.normalizeRepoSlug(config.repoSlug)
+    val builtInRepo = AppUpdater.normalizeRepoSlug(BuildConfig.DEFAULT_UPDATE_REPO)
+    val editor = prefs.edit().putBoolean(KEY_UPDATE_AUTO_CHECK, config.autoCheckEnabled)
+    if (normalized.isEmpty() || (config.isBuiltInSource && normalized == builtInRepo)) {
+      editor.remove(KEY_UPDATE_REPO_SLUG)
+    } else {
+      editor.putString(KEY_UPDATE_REPO_SLUG, normalized)
+    }
+    editor.apply()
   }
 
   fun hasUserSelectedCurrency(): Boolean = prefs.getBoolean(KEY_CURRENCY_USER_SELECTED, false)

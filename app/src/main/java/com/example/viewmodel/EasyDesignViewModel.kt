@@ -113,6 +113,7 @@ class EasyDesignViewModel(application: Application) : AndroidViewModel(applicati
   val updateState: StateFlow<UpdateState> = _updateState.asStateFlow()
 
   private var autoBackupJob: Job? = null
+  private var checkUpdateJob: Job? = null
   private var aiTimerJob: Job? = null
 
   private val undoStack = ArrayDeque<LayoutSnapshot>()
@@ -1666,15 +1667,35 @@ class EasyDesignViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun setUpdateRepoSlug(rawSlug: String) {
+    val builtIn = AppUpdater.normalizeRepoSlug(BuildConfig.DEFAULT_UPDATE_REPO)
+    if (rawSlug.trim().isEmpty()) {
+      resetUpdateRepoToDefault()
+      return
+    }
     val normalized = AppUpdater.normalizeRepoSlug(rawSlug)
-    val clean = if (normalized.isNotEmpty()) normalized else rawSlug.trim()
-    val updated = _updateConfig.value.copy(repoSlug = clean)
+    if (normalized.isEmpty()) {
+      showMessage("Use format owner/repo (e.g. username/EasyDesign)")
+      return
+    }
+    val isBuiltIn = builtIn.isNotEmpty() && normalized.equals(builtIn, ignoreCase = true)
+    val updated = _updateConfig.value.copy(repoSlug = normalized, isBuiltInSource = isBuiltIn)
     _updateConfig.value = updated
     storage.saveUpdateConfig(updated)
-    if (normalized.isNotEmpty()) {
-      showMessage("Update repository saved: $normalized")
-    } else if (clean.isNotEmpty()) {
-      showMessage("Use format owner/repo (e.g. username/EasyDesign)")
+    showMessage(
+      if (isBuiltIn) "Using built-in main source: $normalized"
+      else "Update repository saved: $normalized"
+    )
+  }
+
+  fun resetUpdateRepoToDefault() {
+    val builtIn = AppUpdater.normalizeRepoSlug(BuildConfig.DEFAULT_UPDATE_REPO)
+    val updated = _updateConfig.value.copy(repoSlug = builtIn, isBuiltInSource = builtIn.isNotEmpty())
+    _updateConfig.value = updated
+    storage.saveUpdateConfig(updated)
+    if (builtIn.isNotEmpty()) {
+      showMessage("Reset to built-in main source: $builtIn")
+    } else {
+      showMessage("Update repository cleared")
     }
   }
 
@@ -1687,26 +1708,34 @@ class EasyDesignViewModel(application: Application) : AndroidViewModel(applicati
       }
       return
     }
+    checkUpdateJob?.cancel()
     if (!silent) {
       _updateState.value = UpdateState.Checking
     }
-    viewModelScope.launch {
-      val result = AppUpdater.checkLatestRelease(repo, BuildConfig.VERSION_NAME)
-      result.fold(
-        onSuccess = { release ->
-          if (release != null) {
-            _updateState.value = UpdateState.UpdateAvailable(release)
-          } else if (!silent) {
-            _updateState.value = UpdateState.UpToDate(BuildConfig.VERSION_NAME)
-          }
-        },
-        onFailure = { err ->
-          if (!silent) {
-            _updateState.value = UpdateState.Error(err.message ?: "Update check failed")
-          }
-        },
-      )
-    }
+    checkUpdateJob =
+      viewModelScope.launch {
+        val result =
+          AppUpdater.checkLatestRelease(
+            repoSlug = repo,
+            currentVersion = BuildConfig.VERSION_NAME,
+            currentVersionCode = BuildConfig.VERSION_CODE,
+            preferReleaseApk = !BuildConfig.DEBUG,
+          )
+        result.fold(
+          onSuccess = { release ->
+            if (release != null) {
+              _updateState.value = UpdateState.UpdateAvailable(release)
+            } else if (!silent) {
+              _updateState.value = UpdateState.UpToDate(BuildConfig.VERSION_NAME)
+            }
+          },
+          onFailure = { err ->
+            if (!silent) {
+              _updateState.value = UpdateState.Error(err.message ?: "Update check failed")
+            }
+          },
+        )
+      }
   }
 
   fun downloadAndInstallUpdate(release: AppReleaseInfo) {
@@ -1759,7 +1788,22 @@ class EasyDesignViewModel(application: Application) : AndroidViewModel(applicati
     }
   }
 
+  fun onAppResumedForPendingUpdate() {
+    val pending = _updateState.value as? UpdateState.NeedsInstallPermission ?: return
+    val ctx = getApplication<Application>().applicationContext
+    val apkFile = File(pending.apkPath)
+    if (apkFile.exists() && AppUpdater.canInstallPackages(ctx)) {
+      _updateState.value = UpdateState.ReadyToInstall(pending.release, pending.apkPath)
+      AppUpdater.launchApkInstaller(ctx, apkFile).onFailure { err ->
+        _updateState.value = UpdateState.Error("Installer failed to open: ${err.message}")
+      }
+    }
+  }
+
   fun dismissUpdateState() {
+    if (_updateState.value is UpdateState.Checking) {
+      checkUpdateJob?.cancel()
+    }
     if (_updateState.value !is UpdateState.Downloading) {
       _updateState.value = UpdateState.Idle
     }

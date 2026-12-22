@@ -15,6 +15,18 @@ android {
     versionCode = 7
     versionName = "1.7.0"
 
+    val rawUpdateRepo =
+      (System.getenv("UPDATE_REPO") ?: (project.findProperty("UPDATE_REPO") as? String) ?: "")
+        .trim()
+        .removePrefix("https://github.com/")
+        .removePrefix("http://github.com/")
+        .removePrefix("github.com/")
+        .removeSuffix(".git")
+        .trim('/')
+    val safeUpdateRepo =
+      if (Regex("^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$").matches(rawUpdateRepo)) rawUpdateRepo else ""
+    buildConfigField("String", "DEFAULT_UPDATE_REPO", "\"$safeUpdateRepo\"")
+
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
