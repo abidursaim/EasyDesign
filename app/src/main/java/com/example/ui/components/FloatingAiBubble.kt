@@ -52,11 +52,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.example.ui.theme.BrandAccent
 import com.example.ui.theme.ClearanceGreen
-import com.example.ui.theme.VermilionAccent
 import kotlin.math.roundToInt
 
 /**
@@ -73,6 +74,7 @@ fun FloatingAiOverlay(
   onOpenAi: () -> Unit,
   onRemove: () -> Unit,
   modifier: Modifier = Modifier,
+  bottomClearance: Dp = 12.dp,
 ) {
   AnimatedVisibility(
     visible = visible,
@@ -91,11 +93,13 @@ fun FloatingAiOverlay(
       var offsetX by remember { mutableFloatStateOf(0f) }
       var offsetY by remember { mutableFloatStateOf(0f) }
 
+      val bottomPadPx = with(density) { bottomClearance.toPx() }
       val minX = -(maxWidthPx - bubbleSize.width - marginPx * 2f).coerceAtLeast(0f)
-      val minY = -(maxHeightPx - bubbleSize.height - marginPx * 2f).coerceAtLeast(0f)
+      val minY = -(maxHeightPx - bubbleSize.height - marginPx - bottomPadPx).coerceAtLeast(0f)
+      val maxY = (bottomPadPx - marginPx).coerceAtLeast(0f)
 
       val clampedX = offsetX.coerceIn(minX, 0f)
-      val clampedY = offsetY.coerceIn(minY, 0f)
+      val clampedY = offsetY.coerceIn(minY, maxY)
 
       val pulseTransition = rememberInfiniteTransition(label = "ai_pulse")
       val pulseScale by
@@ -114,17 +118,17 @@ fun FloatingAiOverlay(
         shape = RoundedCornerShape(10.dp),
         color =
           if (isAiLoading) MaterialTheme.colorScheme.surface
-          else VermilionAccent,
+          else BrandAccent,
         border =
           BorderStroke(
             width = if (isAiLoading) 1.5.dp else 1.dp,
-            color = if (isAiLoading) VermilionAccent else Color.White.copy(alpha = 0.25f),
+            color = if (isAiLoading) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.25f),
           ),
         shadowElevation = 6.dp,
         modifier =
           Modifier
             .align(Alignment.BottomEnd)
-            .padding(12.dp)
+            .padding(start = 12.dp, end = 14.dp, top = 12.dp, bottom = bottomClearance)
             .offset { IntOffset(clampedX.roundToInt(), clampedY.roundToInt()) }
             .onSizeChanged { bubbleSize = it }
             .scale(pulseScale)
@@ -133,7 +137,7 @@ fun FloatingAiOverlay(
               detectDragGestures { change, dragAmount ->
                 change.consume()
                 offsetX = (offsetX + dragAmount.x).coerceIn(minX, 0f)
-                offsetY = (offsetY + dragAmount.y).coerceIn(minY, 0f)
+                offsetY = (offsetY + dragAmount.y).coerceIn(minY, maxY)
               }
             }
             .testTag("floating_ai_button"),
@@ -163,7 +167,7 @@ fun FloatingAiOverlay(
               CircularProgressIndicator(
                 modifier = Modifier.size(16.dp),
                 strokeWidth = 2.dp,
-                color = VermilionAccent,
+                color = MaterialTheme.colorScheme.primary,
               )
               Column {
                 Text(

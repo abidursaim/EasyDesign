@@ -195,13 +195,18 @@ fun DashboardScreen(
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-              Image(
-                painter = painterResource(R.drawable.app_logo),
-                contentDescription = "EasyDesign Logo",
-                modifier =
-                  Modifier.size(30.dp)
-                    .clip(RoundedCornerShape(7.dp)),
-              )
+              Surface(
+                shape = RoundedCornerShape(7.dp),
+                color = Color.White,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier.size(32.dp),
+              ) {
+                Image(
+                  painter = painterResource(R.drawable.app_logo),
+                  contentDescription = "EasyDesign Logo",
+                  modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(7.dp)),
+                )
+              }
               Text("EasyDesign", style = MaterialTheme.typography.titleLarge)
               Surface(
                 shape = RoundedCornerShape(6.dp),

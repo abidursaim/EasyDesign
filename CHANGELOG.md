@@ -5,6 +5,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [1.7.0] - 2026-12-22
+
+### Added & Changed
+- **New Isometric Store Logo & Launcher Icon:** Replaced the app and launcher icons with a crisp isometric retail cutaway logo on pure white, sized cleanly inside the 66dp adaptive safe zone (and circular legacy mipmaps) so it stays centered and balanced across every Android system launcher.
+- **Logo-Derived Color Palette (Light & Dark):** Rebuilt the Material 3 color system, 2D floor-plan overlays, Welcome illustration, and 3D OpenGL ES cutaway around colors sampled directly from the new logo—warm coral (`#CC573F` / `#F08A72`), sage teal (`#3E7D7B` / `#74A9A7`), drafting arrow blue (`#2B9BCF` / `#55BBE8`), glass ice (`#D3E2EA`), and deep interior ink navy (`#1F2938` / `#121922`) with borderless dark surfaces.
+- **Redesigned Accessible Backup & Restore Menu:** Removed the clipboard Copy Code and Paste Code options and reorganized **Backup & Restore** into three clear tabs (**Backup**, **Restore**, **Auto**) with status badges, large touch-friendly action cards, and `48.dp` minimum targets throughout.
+- **Hardened Backup Encryption v3 (`easydesign-backup-v3`):** Upgraded to **AES-256-GCM** with **210,000** PBKDF2-HMAC-SHA256 iterations, 32-byte random salts, AAD metadata binding, 8-character minimum passphrase validation with strength meter, a 19-character unambiguous generator, in-memory key/char zeroing, strict **one-time passphrase reveal** on every encrypted save, and backward compatibility with legacy v2/v1 backups.
+- **Authenticated Restore & Automatic Safety Snapshot:** Restoring encrypted backups requires passphrase authentication with 5-attempt cooldown protection; plain backups require device lock verification (`KeyguardManager`) or explicit confirmation. EasyDesign automatically saves a local **Before Restore (Safety)** snapshot before applying any restore.
+- **Custom Auto-Backup Folder (SAF):** Choose and manage a dedicated device folder via Android Storage Access Framework for automatic local backups alongside scheduled interval and retention controls.
+- **Gesture-Safe Bottom-Right `+ Add` Pill:** Replaced the bottom horizontal scrolling objects dock with a floating corner `+ Add` pill opening a compact vertical preset popover so Android edge gesture navigation no longer conflicts with adding objects.
+- **16 Door, Shutter & Gate Types:** Expanded architectural opening options (including perforated roll-up shutter, clear roll shutter, sectional overhead, collapsible grille, and accordion gate) with matching 2D/3D symbols.
+
+---
+
 ## [1.6.0] - 2026-12-20
 
 ### Added & Changed

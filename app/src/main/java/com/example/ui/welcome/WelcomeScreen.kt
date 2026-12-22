@@ -74,6 +74,8 @@ import com.example.model.MeasurementUnit
 import com.example.model.ThemeMode
 import com.example.ui.theme.ClearanceAmber
 import com.example.ui.theme.ClearanceGreen
+import com.example.ui.theme.LogoArrowBlue
+import com.example.ui.theme.LogoSageTeal
 import com.example.ui.theme.VermilionAccent
 import kotlinx.coroutines.launch
 
@@ -139,7 +141,7 @@ fun WelcomeScreen(
             Image(
               painter = painterResource(R.drawable.app_logo),
               contentDescription = "EasyDesign Logo",
-              modifier = Modifier.size(20.dp).clip(RoundedCornerShape(4.dp)),
+              modifier = Modifier.size(22.dp).clip(RoundedCornerShape(5.dp)),
             )
             Text(
               "EasyDesign · v${BuildConfig.VERSION_NAME}",
@@ -730,12 +732,12 @@ private fun WelcomeBlueprintGraphic(modifier: Modifier = Modifier) {
       style = Stroke(width = 3f),
     )
 
-    val c1 = Color(0xFF0284C7)
+    val c1 = LogoSageTeal
     val c1Left = padX + rw * 0.08f
     val c1Top = padY + rh * 0.56f
     val c1W = rw * 0.44f
     val c1H = rh * 0.26f
-    drawRect(color = c1.copy(alpha = 0.18f), topLeft = Offset(c1Left, c1Top), size = Size(c1W, c1H))
+    drawRect(color = c1.copy(alpha = 0.28f), topLeft = Offset(c1Left, c1Top), size = Size(c1W, c1H))
     drawRect(
       color = VermilionAccent,
       topLeft = Offset(c1Left, c1Top),
@@ -743,24 +745,24 @@ private fun WelcomeBlueprintGraphic(modifier: Modifier = Modifier) {
       style = Stroke(width = 2.6f),
     )
 
-    val c2 = Color(0xFF92400E)
+    val c2 = VermilionAccent
     val c2Left = padX + rw * 0.62f
     val c2Top = padY + rh * 0.10f
     val c2W = rw * 0.30f
     val c2H = rh * 0.28f
-    drawRect(color = c2.copy(alpha = 0.22f), topLeft = Offset(c2Left, c2Top), size = Size(c2W, c2H))
+    drawRect(color = c2.copy(alpha = 0.20f), topLeft = Offset(c2Left, c2Top), size = Size(c2W, c2H))
     drawRect(color = c2, topLeft = Offset(c2Left, c2Top), size = Size(c2W, c2H), style = Stroke(width = 2f))
 
     val laserY = c1Top + c1H / 2f
     drawLine(
-      color = VermilionAccent,
+      color = LogoArrowBlue,
       start = Offset(c1Left + c1W, laserY),
       end = Offset(padX + rw, laserY),
       strokeWidth = 2.2f,
       pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f)),
     )
-    drawCircle(color = VermilionAccent, radius = 3.5f, center = Offset(c1Left + c1W, laserY))
-    drawCircle(color = VermilionAccent, radius = 3.5f, center = Offset(padX + rw, laserY))
+    drawCircle(color = LogoArrowBlue, radius = 3.5f, center = Offset(c1Left + c1W, laserY))
+    drawCircle(color = LogoArrowBlue, radius = 3.5f, center = Offset(padX + rw, laserY))
 
     drawLine(
       color = ClearanceAmber,

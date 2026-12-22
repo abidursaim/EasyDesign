@@ -21,16 +21,16 @@ val AppShapes =
 
 private val DarkColorScheme =
   darkColorScheme(
-    primary = VermilionAccent,
-    onPrimary = Color.White,
-    primaryContainer = VermilionContainerDark,
-    onPrimaryContainer = Color(0xFFFFC9BE),
-    secondary = StudioDarkText,
-    onSecondary = StudioDarkSurface,
-    secondaryContainer = StudioDarkSurfaceElevated,
-    onSecondaryContainer = StudioDarkText,
-    tertiary = ShutterAmber,
-    onTertiary = Color.White,
+    primary = LogoCoralSoft,
+    onPrimary = Color(0xFF2B120C),
+    primaryContainer = BrandContainerDark,
+    onPrimaryContainer = Color(0xFFFFDBD3),
+    secondary = LogoSageTeal,
+    onSecondary = Color(0xFF0A2423),
+    secondaryContainer = SecondaryContainerDark,
+    onSecondaryContainer = LogoMintTint,
+    tertiary = LogoArrowBlueDark,
+    onTertiary = Color(0xFF072330),
     background = StudioDarkCanvas,
     onBackground = StudioDarkText,
     surface = StudioDarkSurface,
@@ -44,15 +44,15 @@ private val DarkColorScheme =
 
 private val LightColorScheme =
   lightColorScheme(
-    primary = VermilionAccent,
+    primary = LogoCoralDeep,
     onPrimary = Color.White,
-    primaryContainer = VermilionContainerLight,
-    onPrimaryContainer = Color(0xFF7A2212),
-    secondary = StudioLightText,
+    primaryContainer = BrandContainerLight,
+    onPrimaryContainer = Color(0xFF5D1D12),
+    secondary = LogoSageDeep,
     onSecondary = Color.White,
-    secondaryContainer = StudioLightSurfaceSubtle,
-    onSecondaryContainer = StudioLightText,
-    tertiary = ShutterAmber,
+    secondaryContainer = Color(0xFFE3F1F0),
+    onSecondaryContainer = Color(0xFF1A3F3D),
+    tertiary = LogoArrowBlue,
     onTertiary = Color.White,
     background = StudioLightCanvas,
     onBackground = StudioLightText,
@@ -71,6 +71,15 @@ fun EasyDesignTheme(
   content: @Composable () -> Unit,
 ) {
   val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
+  val view = androidx.compose.ui.platform.LocalView.current
+  if (!view.isInEditMode) {
+    androidx.compose.runtime.SideEffect {
+      val window = (view.context as? android.app.Activity)?.window ?: return@SideEffect
+      val controller = androidx.core.view.WindowCompat.getInsetsController(window, view)
+      controller.isAppearanceLightStatusBars = !darkTheme
+      controller.isAppearanceLightNavigationBars = !darkTheme
+    }
+  }
   MaterialTheme(
     colorScheme = colorScheme,
     typography = AppTypography,

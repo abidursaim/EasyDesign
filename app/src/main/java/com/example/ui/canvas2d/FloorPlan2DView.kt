@@ -72,6 +72,8 @@ import com.example.model.WallSide
 import com.example.ui.theme.ClearanceAmber
 import com.example.ui.theme.ClearanceGreen
 import com.example.ui.theme.ClearanceRed
+import com.example.ui.theme.LogoArrowBlue
+import com.example.ui.theme.LogoSlateCharcoal
 import com.example.ui.theme.StudioDarkGridMajor
 import com.example.ui.theme.StudioDarkGridMinor
 import com.example.ui.theme.VermilionAccent
@@ -1017,8 +1019,8 @@ private fun DrawScope.drawShutter2D(
     DoorSwingType.SECTIONAL_OVERHEAD -> {
       val lineCol =
         when (shutter.swingType) {
-          DoorSwingType.TRANSPARENT_ROLL_UP -> Color(0xFF0284C7)
-          DoorSwingType.PERFORATED_ROLL_UP -> Color(0xFF475569)
+          DoorSwingType.TRANSPARENT_ROLL_UP -> LogoArrowBlue
+          DoorSwingType.PERFORATED_ROLL_UP -> LogoSlateCharcoal
           else -> activeLineColor
         }
       if (shutter.hasVisibleBox || shutter.swingType == DoorSwingType.SECTIONAL_OVERHEAD) {
@@ -1115,7 +1117,7 @@ private fun DrawScope.drawShutter2D(
       val q1 = start + (end - start) * 0.28f
       val q2 = start + (end - start) * 0.72f
       val slide = (end - start) * (0.20f * openFrac)
-      val glassTint = Color(0xFF0284C7)
+      val glassTint = LogoArrowBlue
       drawLine(glassTint, start + inwardNormal * (2.6f * s), q1 + inwardNormal * (2.6f * s), strokeWidth = 4.2f)
       drawLine(glassTint, q2 + inwardNormal * (2.6f * s), end + inwardNormal * (2.6f * s), strokeWidth = 4.2f)
       drawLine(shutterColor, q1 - inwardNormal * (2.2f * s) - slide, q2 - inwardNormal * (2.2f * s) - slide, strokeWidth = 3.2f)
@@ -1128,7 +1130,7 @@ private fun DrawScope.drawShutter2D(
       drawSingleSwingLeaf(end, mid, half, swingSign, shutterColor)
     }
     DoorSwingType.GLASS_SWING -> {
-      val glassTint = Color(0xFF0284C7)
+      val glassTint = LogoArrowBlue
       val swingSign = if (shutter.mountSide == com.example.model.ShutterMountSide.OUTSIDE) -1f else 1f
       drawSingleSwingLeaf(start, end, w, swingSign, glassTint)
     }

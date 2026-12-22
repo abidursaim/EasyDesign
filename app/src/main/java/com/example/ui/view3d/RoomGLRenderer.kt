@@ -169,11 +169,11 @@ class RoomGLRenderer(
 
   override fun onDrawFrame(gl: GL10?) {
     val dark = isDarkThemeProvider()
-    // Clean drafting backdrop matching StudioDarkCanvas / StudioLightCanvas
+    // Clean drafting backdrop matching StudioDarkCanvas (#121922) / StudioLightCanvas (#F7F9FA)
     if (dark) {
-      GLES20.glClearColor(0.098f, 0.098f, 0.106f, 1f) // #19191B
+      GLES20.glClearColor(0.071f, 0.098f, 0.133f, 1f) // #121922
     } else {
-      GLES20.glClearColor(0.984f, 0.984f, 0.984f, 1f) // #FBFBFB
+      GLES20.glClearColor(0.969f, 0.976f, 0.980f, 1f) // #F7F9FA
     }
     GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
 
@@ -210,12 +210,12 @@ class RoomGLRenderer(
     // 1. Clean thin architectural floor base matching the drafting theme
     val slabW = rw + wallThickness * 2f
     val slabL = rl + wallThickness * 2f
-    val baseColor = if (dark) floatArrayOf(0.145f, 0.145f, 0.16f, 1f) else floatArrayOf(0.91f, 0.91f, 0.92f, 1f)
-    val baseEdge = if (dark) floatArrayOf(0.26f, 0.27f, 0.30f, 0.75f) else floatArrayOf(0.75f, 0.76f, 0.78f, 0.85f)
+    val baseColor = if (dark) floatArrayOf(0.106f, 0.141f, 0.192f, 1f) else floatArrayOf(0.910f, 0.937f, 0.953f, 1f)
+    val baseEdge = if (dark) floatArrayOf(0.24f, 0.32f, 0.42f, 0.78f) else floatArrayOf(0.65f, 0.72f, 0.78f, 0.85f)
     drawBox(0f, -0.07f, 0f, slabW, 0.12f, slabL, baseColor, baseEdge, textures.whiteTexId, true, true, 1f)
 
     // 1b. Clean drafting interior floor surface
-    val floorColor = if (dark) floatArrayOf(0.137f, 0.137f, 0.153f, 1f) else floatArrayOf(1f, 1f, 1f, 1f)
+    val floorColor = if (dark) floatArrayOf(0.082f, 0.118f, 0.161f, 1f) else floatArrayOf(1f, 1f, 1f, 1f)
     drawBox(0f, -0.005f, 0f, rw, 0.02f, rl, floorColor, noEdge, textures.whiteTexId, true, false, 1f)
 
     // 2. Crisp architectural floor grid lines
@@ -224,7 +224,7 @@ class RoomGLRenderer(
     // 2b. Subtle contact shadows under placed objects
     GLES20.glDepthMask(false)
     val wallDefs = buildWallSegments(room, current.shutter, camX, camZ)
-    val shadowBase = if (dark) 0.16f else 0.055f
+    val shadowBase = if (dark) 0.18f else 0.06f
     for (obj in current.objects) {
       val ox = obj.xIn / 12f - rw / 2f + (obj.effectiveWidthIn / 12f) / 2f
       val oz = obj.yIn / 12f - rl / 2f + (obj.effectiveDepthIn / 12f) / 2f
@@ -236,9 +236,9 @@ class RoomGLRenderer(
     GLES20.glDepthMask(true)
 
     // 3. Clean crisp drafting walls (shutter wall stays full-height so all shutter options remain visible)
-    val wallTint = if (dark) floatArrayOf(0.165f, 0.165f, 0.18f, 1f) else floatArrayOf(0.957f, 0.957f, 0.961f, 1f)
-    val wallEdge = if (dark) floatArrayOf(0.32f, 0.34f, 0.38f, 0.85f) else floatArrayOf(0.76f, 0.77f, 0.79f, 0.85f)
-    val capTint = if (dark) floatArrayOf(0.22f, 0.22f, 0.24f, 1f) else floatArrayOf(0.90f, 0.90f, 0.91f, 1f)
+    val wallTint = if (dark) floatArrayOf(0.122f, 0.165f, 0.227f, 1f) else floatArrayOf(0.941f, 0.957f, 0.969f, 1f)
+    val wallEdge = if (dark) floatArrayOf(0.29f, 0.37f, 0.47f, 0.85f) else floatArrayOf(0.58f, 0.66f, 0.72f, 0.88f)
+    val capTint = if (dark) floatArrayOf(0.141f, 0.196f, 0.275f, 1f) else floatArrayOf(0.867f, 0.906f, 0.929f, 1f)
 
     for (seg in wallDefs) {
       if (!seg.isCutaway) {
@@ -309,8 +309,8 @@ class RoomGLRenderer(
     val unit: MeasurementUnit = current.measurementUnit
 
     val dimLines = mutableListOf<ProjectedLine>()
-    val outerDimColor = if (dark) Color.rgb(203, 213, 225) else Color.rgb(55, 62, 72)
-    val heightDimColor = Color.rgb(22, 138, 92)
+    val outerDimColor = if (dark) Color.rgb(185, 204, 218) else Color.rgb(31, 41, 56) // #1F2938 logo ink navy
+    val heightDimColor = Color.rgb(43, 155, 207) // #2B9BCF logo arrow blue
 
     // Outer room width arrow along the back top wall edge
     val offsetBackZ = if (camZ >= 0f) -rl / 2f - 0.85f else rl / 2f + 0.85f
@@ -654,9 +654,9 @@ class RoomGLRenderer(
     GLES20.glUniform1i(uUseLightLoc, 0)
     GLES20.glUniform1f(uUvScaleLoc, 1f)
     if (dark) {
-      GLES20.glUniform4f(uColorLoc, 0.38f, 0.42f, 0.48f, 0.22f)
+      GLES20.glUniform4f(uColorLoc, 0.31f, 0.45f, 0.65f, 0.26f)
     } else {
-      GLES20.glUniform4f(uColorLoc, 0.48f, 0.52f, 0.56f, 0.16f)
+      GLES20.glUniform4f(uColorLoc, 0.32f, 0.47f, 0.66f, 0.18f)
     }
 
     GLES20.glDisableVertexAttribArray(aNormalLoc)

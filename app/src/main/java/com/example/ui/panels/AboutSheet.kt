@@ -202,9 +202,9 @@ fun AboutSheetContent(
       AboutSectionCard(
         icon = Icons.Default.Lock,
         accent = MaterialTheme.colorScheme.primary,
-        title = "Local AES-256 Encrypted Vault & Open CAD",
+        title = "Local AES-256-GCM v3 Vault & Open CAD",
         body =
-          "Backups remain local or in files you explicitly share, optionally secured with AES-256-GCM + PBKDF2WithHmacSHA256. Export floor plans directly to 2D DXF (AC1015), 3D OBJ, SVG, PNG, and A4 PDF.",
+          "Backups remain local or in files you explicitly share, optionally secured with AES-256-GCM v3 (210k PBKDF2-HMAC-SHA256 iterations, AAD integrity binding, one-time passphrase reveal, and authenticated restore with automatic safety snapshots). Export directly to 2D DXF (AC1015), 3D OBJ, SVG, PNG, and A4 PDF.",
       )
 
       AboutSectionCard(

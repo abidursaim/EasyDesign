@@ -56,6 +56,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class EasyDesignViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -1252,6 +1253,27 @@ class EasyDesignViewModel(application: Application) : AndroidViewModel(applicati
     }
   }
 
+  fun buildBackupPayloadAsync(
+    encrypt: Boolean,
+    passphrase: String,
+    onResult: (Result<String>) -> Unit,
+  ) {
+    val snapshot = syncActiveProjectInList(_state.value)
+    viewModelScope.launch(Dispatchers.Default) {
+      val res =
+        runCatching {
+          val plainJson = storage.serializeToJson(snapshot, includeUiPrefs = false)
+          BackupCrypto.packBackup(
+            plainPayloadJson = plainJson,
+            encrypt = encrypt,
+            passphrase = passphrase,
+            projectCount = snapshot.projects.size,
+          )
+        }
+      withContext(Dispatchers.Main) { onResult(res) }
+    }
+  }
+
   fun saveBackupSnapshot(
     label: String,
     encrypt: Boolean,
@@ -1270,8 +1292,86 @@ class EasyDesignViewModel(application: Application) : AndroidViewModel(applicati
     }
   }
 
+  fun saveBackupSnapshotAsync(
+    label: String,
+    encrypt: Boolean,
+    passphrase: String,
+    onResult: (Result<BackupSnapshotMeta>) -> Unit,
+  ) {
+    buildBackupPayloadAsync(encrypt, passphrase) { payloadRes ->
+      payloadRes.fold(
+        onSuccess = { packed ->
+          viewModelScope.launch(Dispatchers.IO) {
+            val saveRes =
+              runCatching {
+                val cleanLabel =
+                  label.trim().ifBlank {
+                    val modeTag = if (encrypt) "Encrypted" else "Plain"
+                    "Workspace ($modeTag)"
+                  }
+                val meta = storage.saveSnapshot(cleanLabel, packed)
+                _snapshots.value = storage.listSnapshots()
+                meta
+              }
+            withContext(Dispatchers.Main) {
+              saveRes.onSuccess { showMessage("Saved backup snapshot: ${it.label}") }
+              onResult(saveRes)
+            }
+          }
+        },
+        onFailure = { onResult(Result.failure(it)) },
+      )
+    }
+  }
+
   fun inspectBackup(rawText: String): Result<BackupInspection> {
     return runCatching { BackupCrypto.inspectBackup(rawText) }
+  }
+
+  fun inspectSnapshot(snapshotId: String): Result<BackupInspection> {
+    val content =
+      storage.readSnapshotContent(snapshotId)
+        ?: return Result.failure(IllegalStateException("Snapshot file missing"))
+    return inspectBackup(content)
+  }
+
+  private fun savePreRestoreSafetySnapshotIfNeeded(current: EasyDesignState) {
+    if (current.projects.isEmpty()) return
+    runCatching {
+      val synced = syncActiveProjectInList(current)
+      val plainJson = storage.serializeToJson(synced, includeUiPrefs = false)
+      val packed =
+        BackupCrypto.packBackup(
+          plainPayloadJson = plainJson,
+          encrypt = false,
+          passphrase = "",
+          projectCount = synced.projects.size,
+        )
+      storage.saveSnapshot(
+        label = "Before Restore (Safety)",
+        packedBackupText = packed,
+        isAuto = true,
+      )
+      storage.pruneAutoSnapshots(_autoBackupConfig.value.keepMaxCount.coerceAtLeast(3))
+    }
+  }
+
+  private fun applyRestoredState(parsed: EasyDesignState): String {
+    savePreRestoreSafetySnapshotIfNeeded(_state.value)
+    undoStack.clear()
+    redoStack.clear()
+    mutateAndPersist(syncProjectTimestamp = false) { current ->
+      parsed.copy(
+        currentScreen = current.currentScreen,
+        viewMode = current.viewMode,
+        themeMode = current.themeMode,
+        isDarkTheme = current.isDarkTheme,
+        hasInteracted = true,
+        statusMessage = "Restored ${parsed.projects.size} projects",
+      )
+    }
+    _snapshots.value = storage.listSnapshots()
+    return "Restored ${parsed.projects.size} projects (${parsed.objects.size} items in active project)"
   }
 
   fun restoreFromBackupText(
@@ -1281,19 +1381,25 @@ class EasyDesignViewModel(application: Application) : AndroidViewModel(applicati
     return runCatching {
       val decryptedJson = BackupCrypto.unpackBackup(rawText, passphrase)
       val parsed = storage.parseJson(decryptedJson)
-      undoStack.clear()
-      redoStack.clear()
-      mutateAndPersist(syncProjectTimestamp = false) { current ->
-        parsed.copy(
-          currentScreen = current.currentScreen,
-          viewMode = current.viewMode,
-          themeMode = current.themeMode,
-          isDarkTheme = current.isDarkTheme,
-          hasInteracted = true,
-          statusMessage = "Restored ${parsed.projects.size} projects",
-        )
+      applyRestoredState(parsed)
+    }
+  }
+
+  fun restoreFromBackupTextAsync(
+    rawText: String,
+    passphrase: String,
+    onResult: (Result<String>) -> Unit,
+  ) {
+    viewModelScope.launch(Dispatchers.Default) {
+      val parsedRes =
+        runCatching {
+          val decryptedJson = BackupCrypto.unpackBackup(rawText, passphrase)
+          storage.parseJson(decryptedJson)
+        }
+      withContext(Dispatchers.Main) {
+        val finalRes = parsedRes.map { applyRestoredState(it) }
+        onResult(finalRes)
       }
-      "Restored ${parsed.projects.size} projects (${parsed.objects.size} items in active project)"
     }
   }
 
@@ -1305,6 +1411,19 @@ class EasyDesignViewModel(application: Application) : AndroidViewModel(applicati
       storage.readSnapshotContent(snapshotId)
         ?: return Result.failure(IllegalStateException("Snapshot file missing"))
     return restoreFromBackupText(content, passphrase)
+  }
+
+  fun restoreSnapshotAsync(
+    snapshotId: String,
+    passphrase: String,
+    onResult: (Result<String>) -> Unit,
+  ) {
+    val content = storage.readSnapshotContent(snapshotId)
+    if (content == null) {
+      onResult(Result.failure(IllegalStateException("Snapshot file missing")))
+      return
+    }
+    restoreFromBackupTextAsync(content, passphrase, onResult)
   }
 
   fun deleteSnapshot(snapshotId: String) {

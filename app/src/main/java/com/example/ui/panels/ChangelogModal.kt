@@ -29,7 +29,21 @@ fun ChangelogDialog(onDismiss: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
         VersionNoteCard(
-          version = "v1.6.0 (Current)",
+          version = "v1.7.0 (Current)",
+          date = "2026-12-22",
+          bullets =
+            listOf(
+              "New Isometric Store Logo & Small Launcher Icon: crisp isometric cutaway icon centered inside the 66dp adaptive safe zone and circular legacy mipmaps so it looks balanced on every system launcher.",
+              "Logo-Derived Color Palette: full light and borderless dark themes sampled from the logo—warm coral, sage teal, drafting arrow blue, glass ice, and deep navy ink across UI, 2D canvas, and 3D cutaway.",
+              "Redesigned 3-Tab Backup & Restore Menu: removed Paste/Copy Code options and reorganized into accessible Backup, Restore, and Auto tabs with large touch-friendly cards and 48dp controls.",
+              "Upgraded Backup Encryption v3: AES-256-GCM with 210,000 PBKDF2-HMAC-SHA256 iterations, 32-byte salt, AAD integrity binding, strict one-time passphrase view on save, and authenticated restore with cooldown protection.",
+              "Automatic Pre-Restore Safety Snapshot & SAF Folder Picker: saves a local safety snapshot before restoring and lets you pick a custom folder for automatic backups.",
+              "Gesture-Safe Bottom-Right + Add Pill: replaced the bottom horizontal dock with a corner floating pill and vertical preset popover so Android gesture navigation never interferes.",
+              "Expanded Door & Shutter Library: now supports 16 door, roll-up shutter, glass, and security gate types.",
+            ),
+        )
+        VersionNoteCard(
+          version = "v1.6.0",
           date = "2026-12-20",
           bullets =
             listOf(

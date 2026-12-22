@@ -1,5 +1,7 @@
 package com.example.ui
 
+import android.app.Activity
+import android.app.KeyguardManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -16,7 +18,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,6 +42,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
@@ -113,12 +118,12 @@ import com.example.ui.panels.GuidesSheetContent
 import com.example.ui.panels.MaximizedObjectEditSheetContent
 import com.example.ui.panels.PresetsAndCustomPanel
 import com.example.ui.panels.PriceShortlistSheetContent
+import com.example.ui.panels.RestoreAuthDialog
 import com.example.ui.panels.RoomSetupPanel
 import com.example.ui.theme.ClearanceAmber
 import com.example.ui.theme.ClearanceGreen
 import com.example.ui.theme.ClearanceRed
 import com.example.ui.theme.EasyDesignTheme
-import com.example.ui.theme.VermilionAccent
 import com.example.ui.view3d.Room3DView
 import com.example.ui.welcome.WelcomeScreen
 import com.example.viewmodel.EasyDesignViewModel
@@ -163,19 +168,35 @@ fun EasyDesignApp(viewModel: EasyDesignViewModel = viewModel()) {
   var showAboutModal by remember { mutableStateOf(false) }
   var showGuidesModal by remember { mutableStateOf(false) }
   var showUnitMenu by remember { mutableStateOf(false) }
+  var showAddObjectsMenu by remember { mutableStateOf(false) }
   var openCreateProjectTrigger by remember { mutableIntStateOf(0) }
 
   // Double-tap / Tune button maximized Edit Modal Sheet
   var maximizedEditObjectId by remember { mutableStateOf<String?>(null) }
   var isDraggingObject by remember { mutableStateOf(false) }
 
-  // Pending payloads for SAF CreateDocument launchers & encrypted restore prompt
+  // Pending payloads for SAF ACTION_CREATE_DOCUMENT, device auth & unified restore dialog
   var pendingSaveContent by remember { mutableStateOf<String?>(null) }
   var pendingSaveBytes by remember { mutableStateOf<ByteArray?>(null) }
-  var pendingEncryptedRestoreText by remember { mutableStateOf<String?>(null) }
+  var pendingRestoreFile by remember { mutableStateOf<Triple<String, String, com.example.data.BackupInspection>?>(null) }
+  var pendingRestoreBusy by remember { mutableStateOf(false) }
+  var pendingRestoreErr by remember { mutableStateOf<String?>(null) }
+  var pendingDeviceAuthSuccess by remember { mutableStateOf<(() -> Unit)?>(null) }
+  var pendingDeviceAuthError by remember { mutableStateOf<((String) -> Unit)?>(null) }
+
+  val keyguardManager = remember(context) { context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager }
+  val deviceLockAvailable = remember(keyguardManager) { keyguardManager?.isDeviceSecure == true }
 
   LaunchedEffect(isDraggingObject) {
-    if (isDraggingObject) maximizedEditObjectId = null
+    if (isDraggingObject) {
+      maximizedEditObjectId = null
+      showAddObjectsMenu = false
+    }
+  }
+  LaunchedEffect(state.currentScreen) {
+    if (state.currentScreen != AppScreen.EDITOR) {
+      showAddObjectsMenu = false
+    }
   }
   LaunchedEffect(state.objects) {
     val editId = maximizedEditObjectId
@@ -185,7 +206,8 @@ fun EasyDesignApp(viewModel: EasyDesignViewModel = viewModel()) {
   }
 
   val saveFileLauncher =
-    rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri: Uri? ->
+    rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+      val uri = if (result.resultCode == Activity.RESULT_OK) result.data?.data else null
       val textPayload = pendingSaveContent
       val bytePayload = pendingSaveBytes
       pendingSaveContent = null
@@ -194,7 +216,7 @@ fun EasyDesignApp(viewModel: EasyDesignViewModel = viewModel()) {
         runCatching {
           context.contentResolver.openOutputStream(uri)?.use { out ->
             out.write(bytePayload ?: textPayload!!.toByteArray(Charsets.UTF_8))
-          }
+          } ?: error("Could not open destination file")
         }.onSuccess {
           viewModel.showMessage("Saved file successfully")
         }.onFailure { err ->
@@ -203,6 +225,52 @@ fun EasyDesignApp(viewModel: EasyDesignViewModel = viewModel()) {
       }
     }
 
+  fun launchSaveDocument(filename: String, mimeType: String) {
+    val intent =
+      Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+        addCategory(Intent.CATEGORY_OPENABLE)
+        type = mimeType
+        putExtra(Intent.EXTRA_TITLE, filename)
+      }
+    runCatching { saveFileLauncher.launch(intent) }
+      .onFailure { viewModel.showMessage("Could not open file picker: ${it.message}") }
+  }
+
+  val deviceCredentialLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+      val onSuccess = pendingDeviceAuthSuccess
+      val onError = pendingDeviceAuthError
+      pendingDeviceAuthSuccess = null
+      pendingDeviceAuthError = null
+      if (result.resultCode == Activity.RESULT_OK) {
+        onSuccess?.invoke()
+      } else {
+        onError?.invoke("Authentication cancelled")
+      }
+    }
+
+  fun requestDeviceAuth(onSuccess: () -> Unit, onError: (String) -> Unit) {
+    val km = keyguardManager
+    if (km == null || !km.isDeviceSecure) {
+      onSuccess()
+      return
+    }
+    @Suppress("DEPRECATION")
+    val intent = km.createConfirmDeviceCredentialIntent("Authenticate Restore", "Verify your identity to restore this EasyDesign backup")
+    if (intent == null) {
+      onSuccess()
+      return
+    }
+    pendingDeviceAuthSuccess = onSuccess
+    pendingDeviceAuthError = onError
+    runCatching { deviceCredentialLauncher.launch(intent) }
+      .onFailure {
+        pendingDeviceAuthSuccess = null
+        pendingDeviceAuthError = null
+        onError("Device authentication unavailable")
+      }
+  }
+
   val importBackupLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
       if (uri != null) {
@@ -210,15 +278,24 @@ fun EasyDesignApp(viewModel: EasyDesignViewModel = viewModel()) {
           runCatching {
             context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
           }.getOrNull()
-        if (rawText != null) {
-          val inspected = viewModel.inspectBackup(rawText).getOrNull()
-          if (inspected?.isEncrypted == true) {
-            pendingEncryptedRestoreText = rawText
-          } else {
-            viewModel.restoreFromBackupText(rawText, passphrase = "").onFailure { err ->
-              viewModel.showMessage(err.message ?: "Import failed")
-            }
-          }
+        if (rawText.isNullOrBlank()) {
+          viewModel.showMessage("Selected file is empty or unreadable")
+        } else {
+          viewModel.inspectBackup(rawText).fold(
+            onSuccess = { inspection ->
+              val name =
+                runCatching {
+                  context.contentResolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) c.getString(0) else null
+                  }
+                }.getOrNull() ?: "Imported Backup File"
+              pendingRestoreErr = null
+              pendingRestoreFile = Triple(name, rawText, inspection)
+            },
+            onFailure = { err ->
+              viewModel.showMessage(err.message ?: "Invalid backup file")
+            },
+          )
         }
       }
     }
@@ -278,6 +355,10 @@ fun EasyDesignApp(viewModel: EasyDesignViewModel = viewModel()) {
     }
   }
 
+  if (state.currentScreen == AppScreen.EDITOR && showAddObjectsMenu) {
+    BackHandler { showAddObjectsMenu = false }
+  }
+
   // Back in Editor returns to Dashboard when no overlay sheet is open
   if (
     state.currentScreen == AppScreen.EDITOR &&
@@ -288,6 +369,7 @@ fun EasyDesignApp(viewModel: EasyDesignViewModel = viewModel()) {
       !showBackupModal &&
       !showCadModal &&
       !showPriceShortlistModal &&
+      !showAddObjectsMenu &&
       maximizedEditObjectId == null &&
       !showChangelogDialog &&
       !showAboutModal &&
@@ -336,7 +418,7 @@ fun EasyDesignApp(viewModel: EasyDesignViewModel = viewModel()) {
         snackbarHost = {
           SnackbarHost(
             hostState = snackbarHostState,
-            modifier = Modifier.navigationBarsPadding().padding(bottom = 60.dp),
+            modifier = Modifier.navigationBarsPadding().padding(bottom = 76.dp, end = 8.dp),
           )
         },
         topBar = {
@@ -471,195 +553,234 @@ fun EasyDesignApp(viewModel: EasyDesignViewModel = viewModel()) {
               val isWide = maxWidth >= 720.dp
               val isSplitSideBySide = maxWidth >= 660.dp
 
-              Column(modifier = Modifier.fillMaxSize()) {
-                // Viewport shrinks cleanly whenever bottom inspector bar or dock is visible
-                Box(
-                  modifier = Modifier.weight(1f).fillMaxWidth(),
-                ) {
-                  WorkspaceViewports(
-                    viewMode = state.viewMode,
-                    isSplitSideBySide = isSplitSideBySide,
-                    state = themedState,
-                    clearancesMap = clearancesMap,
-                    wallEndingsMap = wallEndingsMap,
-                    pairwiseGaps = pairwiseGaps,
-                    objectToOthersGaps = objectToOthersGaps,
-                    viewModel = viewModel,
-                    onDoubleTapObject = { id ->
-                      viewModel.selectObject(id)
-                      maximizedEditObjectId = id
-                    },
-                    onDraggingChanged = { dragging -> isDraggingObject = dragging },
-                  )
+              val showCompactInspector =
+                !isWide &&
+                  selectedObject != null &&
+                  !state.isSpaceViewActive &&
+                  !state.isOverallSpaceActive &&
+                  maximizedEditObjectId == null
 
-                  if (isWide) {
-                    androidx.compose.animation.AnimatedVisibility(
-                      visible =
-                        selectedObject != null &&
-                          !state.isSpaceViewActive &&
-                          !state.isOverallSpaceActive &&
-                          maximizedEditObjectId == null,
-                      enter = fadeIn(tween(150)) + slideInVertically(tween(150)) { -it / 6 },
-                      exit = fadeOut(tween(150)) + slideOutVertically(tween(150)) { -it / 6 },
-                      modifier = Modifier.align(Alignment.TopEnd).padding(12.dp).width(360.dp),
-                    ) {
-                      if (selectedObject != null) {
-                        ContextualInspectorCard(
-                          obj = selectedObject,
-                          measurementUnit = state.measurementUnit,
-                          currencySymbol = state.activeCurrencySymbol,
-                          isDragging = isDraggingObject,
-                          onOpenMaximizedEdit = { maximizedEditObjectId = selectedObject.id },
-                          onClose = { viewModel.selectObject(null) },
-                          onRotate90 = viewModel::rotateObject90,
-                          onDelete = viewModel::deleteObject,
-                          modifier = Modifier.fillMaxWidth().testTag("contextual_inspector"),
-                        )
-                      }
-                    }
-                  }
+              Box(modifier = Modifier.fillMaxSize()) {
+                // Full-bleed workspace viewport down to bottom edge (no gesture-blocking bottom slider!)
+                WorkspaceViewports(
+                  viewMode = state.viewMode,
+                  isSplitSideBySide = isSplitSideBySide,
+                  state = themedState,
+                  clearancesMap = clearancesMap,
+                  wallEndingsMap = wallEndingsMap,
+                  pairwiseGaps = pairwiseGaps,
+                  objectToOthersGaps = objectToOthersGaps,
+                  viewModel = viewModel,
+                  onDoubleTapObject = { id ->
+                    showAddObjectsMenu = false
+                    viewModel.selectObject(id)
+                    maximizedEditObjectId = id
+                  },
+                  onDraggingChanged = { dragging -> isDraggingObject = dragging },
+                )
 
-                  // Select 2+ multi-object space measurement live banner
-                  androidx.compose.animation.AnimatedVisibility(
-                    visible = state.isSpaceViewActive,
-                    enter = fadeIn(tween(140)),
-                    exit = fadeOut(tween(140)),
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 8.dp, vertical = 6.dp),
-                  ) {
-                    val selectedCount = state.spaceSelectedIds.size
-                    val singleObj =
-                      if (selectedCount == 1) state.objects.find { it.id == state.spaceSelectedIds.first() }
-                      else null
-                    val bannerText =
-                      when {
-                        selectedCount == 0 -> "Select 2+ objects to see spaces between them"
-                        selectedCount == 1 -> "${singleObj?.name ?: "1 object"} selected · Tap another object"
-                        pairwiseGaps.size == 1 -> {
-                          val g = pairwiseGaps.first()
-                          val dist =
-                            if (g.isOverlapping) "Overlap"
-                            else UnitFormat.formatClearanceCompact(g.gapIn, state.measurementUnit)
-                          "${g.nameA} ↔ ${g.nameB}: $dist"
-                        }
-                        else -> "$selectedCount objects · ${pairwiseGaps.size} spaces shown"
-                      }
-                    Surface(
-                      shape = RoundedCornerShape(8.dp),
-                      color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                      border = BorderStroke(1.dp, VermilionAccent.copy(alpha = 0.6f)),
-                      modifier = Modifier.testTag("select_multi_banner"),
-                    ) {
-                      Row(
-                        modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                      ) {
-                        Text(
-                          text = bannerText,
-                          style = MaterialTheme.typography.labelSmall,
-                          color = MaterialTheme.colorScheme.onSurface,
-                          maxLines = 1,
-                          overflow = TextOverflow.Ellipsis,
-                          modifier = Modifier.weight(1f, fill = false),
-                        )
-                        if (selectedCount > 0) {
-                          TextButton(
-                            onClick = viewModel::clearSpaceSelection,
-                            modifier = Modifier.testTag("clear_multi_select_button"),
-                          ) {
-                            Text("Clear", style = MaterialTheme.typography.labelSmall)
-                          }
-                        }
-                        TextButton(
-                          onClick = viewModel::toggleSpaceView,
-                          modifier = Modifier.testTag("done_multi_select_button"),
-                        ) {
-                          Text("Done", style = MaterialTheme.typography.labelSmall, color = VermilionAccent)
-                        }
-                      }
-                    }
-                  }
-
-                  // Onboarding Hint inside top-bottom free area when no item is selected
+                if (isWide) {
                   androidx.compose.animation.AnimatedVisibility(
                     visible =
-                      (state.objects.isEmpty() || !state.hasInteracted) &&
-                        selectedObject == null &&
+                      selectedObject != null &&
                         !state.isSpaceViewActive &&
-                        !state.isOverallSpaceActive,
-                    enter = fadeIn(tween(150)),
-                    exit = fadeOut(tween(150)),
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp, vertical = 10.dp),
+                        !state.isOverallSpaceActive &&
+                        maximizedEditObjectId == null,
+                    enter = fadeIn(tween(150)) + slideInVertically(tween(150)) { -it / 6 },
+                    exit = fadeOut(tween(150)) + slideOutVertically(tween(150)) { -it / 6 },
+                    modifier = Modifier.align(Alignment.TopEnd).padding(12.dp).width(360.dp),
                   ) {
-                    Surface(
-                      shape = RoundedCornerShape(8.dp),
-                      color = MaterialTheme.colorScheme.surface,
-                      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    if (selectedObject != null) {
+                      ContextualInspectorCard(
+                        obj = selectedObject,
+                        measurementUnit = state.measurementUnit,
+                        currencySymbol = state.activeCurrencySymbol,
+                        isDragging = isDraggingObject,
+                        onOpenMaximizedEdit = { maximizedEditObjectId = selectedObject.id },
+                        onClose = { viewModel.selectObject(null) },
+                        onRotate90 = viewModel::rotateObject90,
+                        onDelete = viewModel::deleteObject,
+                        modifier = Modifier.fillMaxWidth().testTag("contextual_inspector"),
+                      )
+                    }
+                  }
+                }
+
+                // Select 2+ multi-object space measurement live banner
+                androidx.compose.animation.AnimatedVisibility(
+                  visible = state.isSpaceViewActive,
+                  enter = fadeIn(tween(140)),
+                  exit = fadeOut(tween(140)),
+                  modifier =
+                    Modifier.align(Alignment.BottomStart)
+                      .navigationBarsPadding()
+                      .padding(start = 10.dp, end = 104.dp, bottom = 14.dp),
+                ) {
+                  val selectedCount = state.spaceSelectedIds.size
+                  val singleObj =
+                    if (selectedCount == 1) state.objects.find { it.id == state.spaceSelectedIds.first() }
+                    else null
+                  val bannerText =
+                    when {
+                      selectedCount == 0 -> "Select 2+ objects to measure gaps"
+                      selectedCount == 1 -> "${singleObj?.name ?: "1 object"} · Tap another"
+                      pairwiseGaps.size == 1 -> {
+                        val g = pairwiseGaps.first()
+                        val dist =
+                          if (g.isOverlapping) "Overlap"
+                          else UnitFormat.formatClearanceCompact(g.gapIn, state.measurementUnit)
+                        "${g.nameA} ↔ ${g.nameB}: $dist"
+                      }
+                      else -> "$selectedCount objects · ${pairwiseGaps.size} spaces shown"
+                    }
+                  Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
+                    modifier = Modifier.testTag("select_multi_banner"),
+                  ) {
+                    Row(
+                      modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                      Row(
-                        modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                      Text(
+                        text = bannerText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                      )
+                      if (selectedCount > 0) {
+                        TextButton(
+                          onClick = viewModel::clearSpaceSelection,
+                          modifier = Modifier.testTag("clear_multi_select_button"),
+                        ) {
+                          Text("Clear", style = MaterialTheme.typography.labelSmall)
+                        }
+                      }
+                      TextButton(
+                        onClick = viewModel::toggleSpaceView,
+                        modifier = Modifier.testTag("done_multi_select_button"),
                       ) {
                         Text(
-                          if (state.objects.isEmpty()) {
-                            "Room is ready! Tap a preset below or '+ Custom' to add your first item."
-                          } else {
-                            "Double-tap an item to edit · Space modes above"
-                          },
-                          style = MaterialTheme.typography.bodySmall,
-                          color = MaterialTheme.colorScheme.onSurfaceVariant,
-                          modifier = Modifier.weight(1f, fill = false),
+                          "Done",
+                          style = MaterialTheme.typography.labelSmall,
+                          color = MaterialTheme.colorScheme.primary,
                         )
-                        if (state.objects.isNotEmpty()) {
-                          IconButton(onClick = viewModel::dismissOnboardingHint) {
-                            Icon(
-                              Icons.Default.Close,
-                              contentDescription = "Dismiss hint",
-                              modifier = Modifier.size(14.dp),
-                              tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                          }
+                      }
+                    }
+                  }
+                }
+
+                // Onboarding Hint anchored cleanly clear of the bottom-right Add pill and gesture bar
+                androidx.compose.animation.AnimatedVisibility(
+                  visible =
+                    (state.objects.isEmpty() || !state.hasInteracted) &&
+                      selectedObject == null &&
+                      !state.isSpaceViewActive &&
+                      !state.isOverallSpaceActive &&
+                      !showAddObjectsMenu,
+                  enter = fadeIn(tween(150)),
+                  exit = fadeOut(tween(150)),
+                  modifier =
+                    Modifier.align(Alignment.BottomStart)
+                      .navigationBarsPadding()
+                      .padding(start = 12.dp, end = 108.dp, bottom = 14.dp),
+                ) {
+                  Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                  ) {
+                    Row(
+                      modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                      Text(
+                        if (state.objects.isEmpty()) {
+                          "Room is ready! Tap '+ Add' to place your first item."
+                        } else {
+                          "Double-tap an item to edit · Tap '+ Add' for objects"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f, fill = false),
+                      )
+                      if (state.objects.isNotEmpty()) {
+                        IconButton(onClick = viewModel::dismissOnboardingHint) {
+                          Icon(
+                            Icons.Default.Close,
+                            contentDescription = "Dismiss hint",
+                            modifier = Modifier.size(14.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                          )
                         }
                       }
                     }
                   }
+                }
 
-                  // Moveable, removable realtime Floating AI button inside working area
-                  FloatingAiOverlay(
-                    visible = aiConfig.isProviderSelected() && state.showFloatingAiButton,
-                    providerLabel = aiConfig.providerType.label,
-                    isAiLoading = isAiLoading,
-                    aiLiveStatus = aiLiveStatus,
-                    aiLiveElapsedSec = aiLiveElapsedSec,
-                    onOpenAi = {
-                      aiModalInitialTab = 0
-                      showAiModal = true
-                    },
-                    onRemove = { viewModel.setShowFloatingAiButton(false) },
-                    modifier = Modifier.fillMaxSize(),
+                // Moveable, removable realtime Floating AI button resting cleanly above the Add pill
+                FloatingAiOverlay(
+                  visible = aiConfig.isProviderSelected() && state.showFloatingAiButton && !showAddObjectsMenu,
+                  providerLabel = aiConfig.providerType.label,
+                  isAiLoading = isAiLoading,
+                  aiLiveStatus = aiLiveStatus,
+                  aiLiveElapsedSec = aiLiveElapsedSec,
+                  onOpenAi = {
+                    aiModalInitialTab = 0
+                    showAiModal = true
+                  },
+                  onRemove = { viewModel.setShowFloatingAiButton(false) },
+                  bottomClearance = if (showCompactInspector) 184.dp else 78.dp,
+                  modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+                )
+
+                // Transparent outside-tap scrim when Add Objects popover menu is open
+                if (showAddObjectsMenu) {
+                  Box(
+                    modifier =
+                      Modifier.fillMaxSize().clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { showAddObjectsMenu = false },
+                      ),
                   )
                 }
 
-                // Ultra-slim floating centered bottom pill dock over seamless canvas background
+                // Gesture-safe bottom-right Add Objects pill + compact inspector stacked neatly above gesture nav
                 Column(
                   modifier =
-                    Modifier.fillMaxWidth()
+                    Modifier.align(Alignment.BottomCenter)
+                      .fillMaxWidth()
                       .navigationBarsPadding()
-                      .padding(horizontal = 8.dp),
-                  horizontalAlignment = Alignment.CenterHorizontally,
-                  verticalArrangement = Arrangement.spacedBy((-4).dp),
+                      .padding(start = 10.dp, end = 14.dp, bottom = 14.dp),
+                  horizontalAlignment = Alignment.End,
+                  verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                  CornerAddObjectsPill(
+                    expanded = showAddObjectsMenu,
+                    presets = quickDockPresets,
+                    onToggleExpanded = { showAddObjectsMenu = !showAddObjectsMenu },
+                    onQuickAdd = { preset ->
+                      showAddObjectsMenu = false
+                      viewModel.addObjectFromPreset(preset)
+                    },
+                    onOpenCustom = {
+                      showAddObjectsMenu = false
+                      showCustomModal = true
+                    },
+                  )
+
                   if (!isWide) {
                     AnimatedVisibility(
-                      visible =
-                        selectedObject != null &&
-                          !state.isSpaceViewActive &&
-                          !state.isOverallSpaceActive &&
-                          maximizedEditObjectId == null,
+                      visible = showCompactInspector,
                       enter = fadeIn(tween(150)) + slideInVertically(tween(150)) { it / 4 },
                       exit = fadeOut(tween(150)) + slideOutVertically(tween(150)) { it / 4 },
-                      modifier = Modifier.widthIn(max = 520.dp),
+                      modifier = Modifier.align(Alignment.CenterHorizontally).widthIn(max = 520.dp),
                     ) {
                       if (selectedObject != null) {
                         ContextualInspectorCard(
@@ -676,12 +797,6 @@ fun EasyDesignApp(viewModel: EasyDesignViewModel = viewModel()) {
                       }
                     }
                   }
-
-                  FloatingActionDock(
-                    presets = quickDockPresets,
-                    onQuickAdd = viewModel::addObjectFromPreset,
-                    onOpenCustom = { showCustomModal = true },
-                  )
                 }
               }
             }
@@ -794,7 +909,7 @@ fun EasyDesignApp(viewModel: EasyDesignViewModel = viewModel()) {
                   includePriceShortlist = includePriceShortlist,
                 )
               pendingSaveBytes = bytes
-              saveFileLauncher.launch(filename)
+              launchSaveDocument(filename, "image/png")
             },
             onSharePricedPng = { includeSpaces, includePriceShortlist ->
               val (filename, bytes) =
@@ -813,7 +928,7 @@ fun EasyDesignApp(viewModel: EasyDesignViewModel = viewModel()) {
                   includePriceShortlist = includePriceShortlist,
                 )
               pendingSaveBytes = bytes
-              saveFileLauncher.launch(filename)
+              launchSaveDocument(filename, "application/pdf")
             },
             onSharePricedPdf = { includeSpaces, includePriceShortlist ->
               val (filename, bytes) =
@@ -967,6 +1082,7 @@ fun EasyDesignApp(viewModel: EasyDesignViewModel = viewModel()) {
           autoBackupConfig = autoBackupConfig,
           snapshots = snapshots,
           projectCount = state.projects.size,
+          deviceLockAvailable = deviceLockAvailable,
           onToggleEncryption = viewModel::setEncryptionEnabled,
           onToggleAutoBackup = viewModel::setAutoBackupEnabled,
           onSetAutoBackupInterval = viewModel::setAutoBackupInterval,
@@ -988,44 +1104,42 @@ fun EasyDesignApp(viewModel: EasyDesignViewModel = viewModel()) {
             viewModel.clearAutoBackupFolder()
           },
           onRunAutoBackupNow = { viewModel.runAutoBackupNow(silent = false) },
-          onExportBackupFile = { encrypt, pass ->
-            viewModel.buildBackupPayload(encrypt, pass).fold(
-              onSuccess = { payload ->
-                pendingSaveContent = payload
-                val ext = if (encrypt) "easydesign_encrypted.edbak" else "easydesign_backup.json"
-                saveFileLauncher.launch(ext)
-              },
-              onFailure = { viewModel.showMessage(it.message ?: "Backup error") },
-            )
-          },
-          onShareBackupFile = { encrypt, pass ->
-            viewModel.buildBackupPayload(encrypt, pass).fold(
-              onSuccess = { payload ->
-                val name = if (encrypt) "easydesign_encrypted.edbak" else "easydesign_backup.json"
-                shareCachedFile(name, "application/json", payload, "Share EasyDesign Backup")
-              },
-              onFailure = { viewModel.showMessage(it.message ?: "Backup error") },
-            )
-          },
-          onSaveSnapshot = { label, encrypt, pass ->
-            viewModel.saveBackupSnapshot(label, encrypt, pass).onFailure {
-              viewModel.showMessage(it.message ?: "Snapshot failed")
+          onExportBackupFile = { encrypt, pass, onDone ->
+            viewModel.buildBackupPayloadAsync(encrypt, pass) { res ->
+              res.fold(
+                onSuccess = { payload ->
+                  pendingSaveContent = payload
+                  val ext = if (encrypt) "easydesign_encrypted.edbak" else "easydesign_backup.json"
+                  val mime = if (encrypt) "application/octet-stream" else "application/json"
+                  launchSaveDocument(ext, mime)
+                  onDone(Result.success(Unit))
+                },
+                onFailure = { onDone(Result.failure(it)) },
+              )
             }
           },
-          onCopyBackupText = { encrypt, pass ->
-            viewModel.buildBackupPayload(encrypt, pass).fold(
-              onSuccess = { payload ->
-                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                cm.setPrimaryClip(ClipData.newPlainText("EasyDesign Backup", payload))
-              },
-              onFailure = { viewModel.showMessage(it.message ?: "Copy failed") },
-            )
+          onShareBackupFile = { encrypt, pass, onDone ->
+            viewModel.buildBackupPayloadAsync(encrypt, pass) { res ->
+              res.fold(
+                onSuccess = { payload ->
+                  val name = if (encrypt) "easydesign_encrypted.edbak" else "easydesign_backup.json"
+                  val mime = if (encrypt) "application/octet-stream" else "application/json"
+                  shareCachedFile(name, mime, payload, "Share EasyDesign Backup")
+                  onDone(Result.success(Unit))
+                },
+                onFailure = { onDone(Result.failure(it)) },
+              )
+            }
+          },
+          onSaveSnapshot = { label, encrypt, pass, onDone ->
+            viewModel.saveBackupSnapshotAsync(label, encrypt, pass, onDone)
           },
           onImportBackupFile = {
             importBackupLauncher.launch(arrayOf("application/json", "application/octet-stream", "text/*", "*/*"))
           },
-          onRestorePastedText = { raw, pass -> viewModel.restoreFromBackupText(raw, pass) },
-          onRestoreSnapshot = { id, pass -> viewModel.restoreSnapshot(id, pass) },
+          onInspectSnapshot = viewModel::inspectSnapshot,
+          onRestoreSnapshot = viewModel::restoreSnapshotAsync,
+          onRequestDeviceAuth = ::requestDeviceAuth,
           onDeleteSnapshot = viewModel::deleteSnapshot,
           onClose = { showBackupModal = false },
         )
@@ -1046,7 +1160,7 @@ fun EasyDesignApp(viewModel: EasyDesignViewModel = viewModel()) {
           onSaveCadFile = { projId, fmt, scale ->
             val (filename, content) = viewModel.exportProjectToCad(projId, fmt, scale)
             pendingSaveContent = content
-            saveFileLauncher.launch(filename)
+            launchSaveDocument(filename, fmt.mimeType)
           },
           onShareCadFile = { projId, fmt, scale ->
             val (filename, content) = viewModel.exportProjectToCad(projId, fmt, scale)
@@ -1057,47 +1171,41 @@ fun EasyDesignApp(viewModel: EasyDesignViewModel = viewModel()) {
       }
     }
 
-    // Encrypted File Import Passphrase Prompt
-    pendingEncryptedRestoreText?.let { encryptedRaw ->
-      var passInput by remember { mutableStateOf("") }
-      var decryptErr by remember { mutableStateOf<String?>(null) }
-      AlertDialog(
-        onDismissRequest = { pendingEncryptedRestoreText = null },
-        title = { Text("Encrypted Backup File") },
-        text = {
-          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Enter the passphrase used to encrypt this EasyDesign backup file:")
-            OutlinedTextField(
-              value = passInput,
-              onValueChange = {
-                passInput = it
-                decryptErr = null
-              },
-              label = { Text("Passphrase") },
-              singleLine = true,
-              visualTransformation = PasswordVisualTransformation(),
-              modifier = Modifier.fillMaxWidth(),
-            )
-            decryptErr?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = ClearanceRed) }
-          }
+    // Unified File Import Restore Authentication Dialog (encrypted OR plain backups)
+    pendingRestoreFile?.let { (fileLabel, rawPayload, inspection) ->
+      fun executeFileRestore(pass: String) {
+        pendingRestoreBusy = true
+        pendingRestoreErr = null
+        viewModel.restoreFromBackupTextAsync(rawPayload, pass) { res ->
+          pendingRestoreBusy = false
+          res.fold(
+            onSuccess = {
+              pendingRestoreFile = null
+              showBackupModal = false
+            },
+            onFailure = { err -> pendingRestoreErr = err.message ?: "Restore failed" },
+          )
+        }
+      }
+
+      RestoreAuthDialog(
+        title = fileLabel,
+        inspection = inspection,
+        deviceLockAvailable = deviceLockAvailable,
+        isBusy = pendingRestoreBusy,
+        errorMessage = pendingRestoreErr,
+        onAuthenticateWithDeviceLock = {
+          requestDeviceAuth(
+            onSuccess = { executeFileRestore("") },
+            onError = { err -> pendingRestoreErr = err },
+          )
         },
-        confirmButton = {
-          Button(
-            onClick = {
-              viewModel.restoreFromBackupText(encryptedRaw, passInput).fold(
-                onSuccess = {
-                  pendingEncryptedRestoreText = null
-                  showBackupModal = false
-                },
-                onFailure = { decryptErr = it.message ?: "Incorrect passphrase" },
-              )
-            }
-          ) {
-            Text("Decrypt & Restore")
+        onConfirmRestore = { pass -> executeFileRestore(pass) },
+        onDismiss = {
+          if (!pendingRestoreBusy) {
+            pendingRestoreFile = null
+            pendingRestoreErr = null
           }
-        },
-        dismissButton = {
-          TextButton(onClick = { pendingEncryptedRestoreText = null }) { Text("Cancel") }
         },
       )
     }
@@ -1398,7 +1506,7 @@ private fun EditorTopHeader(
               if (totalPrice > 0.0) "Export or Share (${UnitFormat.formatPrice(totalPrice, currencySymbol)})"
               else "Export or Share",
             modifier = Modifier.size(17.dp),
-            tint = VermilionAccent,
+            tint = MaterialTheme.colorScheme.primary,
           )
         }
 
@@ -1493,12 +1601,12 @@ private fun EditorTopHeader(
                 Icons.Default.CompareArrows,
                 contentDescription = "Select 2 or more objects",
                 modifier = Modifier.size(12.dp),
-                tint = if (isSpaceViewActive) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = if (isSpaceViewActive) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
               )
             },
             active = isSpaceViewActive,
-            activeBg = VermilionAccent,
-            activeContent = Color.White,
+            activeBg = MaterialTheme.colorScheme.primary,
+            activeContent = MaterialTheme.colorScheme.onPrimary,
             tag = "space_view_toggle_button",
             onClick = onToggleSpaceView,
           )
@@ -1615,101 +1723,156 @@ private fun SlimPillChip(
 }
 
 @Composable
-private fun FloatingActionDock(
+private fun CornerAddObjectsPill(
+  expanded: Boolean,
   presets: List<Pair<String, ObjectPreset>>,
+  onToggleExpanded: () -> Unit,
   onQuickAdd: (ObjectPreset) -> Unit,
   onOpenCustom: () -> Unit,
 ) {
-  val pillBg = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)
-  val pillBorder = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.78f))
-
-  Box(
-    modifier = Modifier.widthIn(max = 600.dp),
-    contentAlignment = Alignment.Center,
+  Column(
+    horizontalAlignment = Alignment.End,
+    verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
-    Surface(
-      shape = RoundedCornerShape(50),
-      color = pillBg,
-      border = pillBorder,
-      shadowElevation = 3.dp,
-      modifier = Modifier.matchParentSize().padding(vertical = 7.dp),
-    ) {
-      Spacer(Modifier.width(0.dp))
-    }
-    Row(
-      modifier =
-        Modifier.horizontalScroll(rememberScrollState())
-          .padding(horizontal = 5.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(2.dp),
+    AnimatedVisibility(
+      visible = expanded,
+      enter = fadeIn(tween(140)) + slideInVertically(tween(160)) { it / 5 },
+      exit = fadeOut(tween(120)) + slideOutVertically(tween(140)) { it / 5 },
     ) {
       Surface(
-        onClick = onOpenCustom,
-        shape = RoundedCornerShape(50),
-        color = Color.Transparent,
-        modifier = Modifier.testTag("dock_add_custom"),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.85f)),
+        shadowElevation = 10.dp,
+        modifier = Modifier.width(268.dp).testTag("add_objects_popover"),
       ) {
-        Surface(
-          shape = RoundedCornerShape(50),
-          color = VermilionAccent,
+        Column(
+          modifier =
+            Modifier.padding(10.dp)
+              .heightIn(max = 360.dp)
+              .verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
           ) {
-            Icon(
-              Icons.Default.Add,
-              contentDescription = "Add custom object",
-              modifier = Modifier.size(13.dp),
-              tint = Color.White,
-            )
             Text(
-              "Custom",
-              style = MaterialTheme.typography.labelSmall,
-              color = Color.White,
-              maxLines = 1,
+              text = "Add Object",
+              style = MaterialTheme.typography.labelLarge,
+              color = MaterialTheme.colorScheme.onSurface,
+              modifier = Modifier.padding(start = 4.dp),
             )
-          }
-        }
-      }
-
-      VerticalDivider(
-        modifier = Modifier.height(14.dp).padding(horizontal = 2.dp),
-        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f),
-      )
-
-      presets.forEach { (shortLabel, preset) ->
-        Surface(
-          onClick = { onQuickAdd(preset) },
-          shape = RoundedCornerShape(50),
-          color = Color.Transparent,
-          modifier = Modifier.testTag("dock_add_${shortLabel.lowercase()}"),
-        ) {
-          Surface(
-            shape = RoundedCornerShape(50),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-          ) {
-            Row(
-              modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(2.dp),
+            Surface(
+              onClick = onOpenCustom,
+              shape = RoundedCornerShape(50),
+              color = Color.Transparent,
+              modifier = Modifier.heightIn(min = 48.dp).testTag("dock_add_custom"),
             ) {
-              Icon(
-                Icons.Default.Add,
-                contentDescription = "Add $shortLabel",
-                modifier = Modifier.size(12.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-              Text(
-                shortLabel,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-              )
+              Surface(
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(vertical = 6.dp),
+              ) {
+                Row(
+                  modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                  Icon(
+                    Icons.Default.Add,
+                    contentDescription = "Add custom object",
+                    modifier = Modifier.size(14.dp),
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                  )
+                  Text(
+                    "Custom",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    maxLines = 1,
+                  )
+                }
+              }
+            }
+          }
+
+          HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+
+          presets.chunked(2).forEach { rowItems ->
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              rowItems.forEach { (shortLabel, preset) ->
+                Surface(
+                  onClick = { onQuickAdd(preset) },
+                  shape = RoundedCornerShape(10.dp),
+                  color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                  border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+                  modifier =
+                    Modifier.weight(1f)
+                      .heightIn(min = 48.dp)
+                      .testTag("dock_add_${shortLabel.lowercase()}"),
+                ) {
+                  Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                  ) {
+                    Icon(
+                      Icons.Default.Add,
+                      contentDescription = "Add $shortLabel",
+                      modifier = Modifier.size(14.dp),
+                      tint = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                      text = shortLabel,
+                      style = MaterialTheme.typography.labelSmall,
+                      color = MaterialTheme.colorScheme.onSurface,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                  }
+                }
+              }
+              if (rowItems.size == 1) {
+                Spacer(Modifier.weight(1f))
+              }
             }
           }
         }
+      }
+    }
+
+    // Gesture-safe compact floating corner pill
+    Surface(
+      onClick = onToggleExpanded,
+      shape = RoundedCornerShape(50),
+      color = if (expanded) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.primary,
+      border =
+        if (expanded) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f))
+        else BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
+      shadowElevation = 6.dp,
+      modifier = Modifier.heightIn(min = 48.dp).testTag("add_objects_pill"),
+    ) {
+      Row(
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        Icon(
+          if (expanded) Icons.Default.Close else Icons.Default.Add,
+          contentDescription = if (expanded) "Close add object menu" else "Add objects to workspace",
+          modifier = Modifier.size(18.dp),
+          tint = if (expanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onPrimary,
+        )
+        Text(
+          text = if (expanded) "Close" else "Add",
+          style = MaterialTheme.typography.labelMedium,
+          color = if (expanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onPrimary,
+          maxLines = 1,
+        )
       }
     }
   }

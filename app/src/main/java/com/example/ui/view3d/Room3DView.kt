@@ -243,7 +243,7 @@ fun Room3DView(
     }
   }
   val pillPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
-  val pillBgArgb = if (dark) android.graphics.Color.argb(232, 23, 23, 26) else android.graphics.Color.argb(238, 255, 255, 255)
+  val pillBgArgb = if (dark) android.graphics.Color.argb(236, 27, 36, 49) else android.graphics.Color.argb(242, 255, 255, 255)
 
   Box(modifier = modifier.fillMaxSize()) {
     AndroidView(
