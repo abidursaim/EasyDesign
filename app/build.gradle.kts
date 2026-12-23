@@ -12,8 +12,8 @@ android {
     applicationId = "com.abidursaim.easydesign"
     minSdk = 24
     targetSdk = 36
-    versionCode = 7
-    versionName = "1.7.0"
+    versionCode = 8
+    versionName = "1.8.0"
 
     val rawUpdateRepo =
       (System.getenv("UPDATE_REPO") ?: (project.findProperty("UPDATE_REPO") as? String) ?: "")

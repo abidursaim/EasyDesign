@@ -142,6 +142,8 @@ fun EasyDesignApp(viewModel: EasyDesignViewModel = viewModel()) {
   val pairwiseGaps by viewModel.pairwiseGaps.collectAsStateWithLifecycle()
   val objectToOthersGaps by viewModel.objectToOthersGaps.collectAsStateWithLifecycle()
   val aiConfig by viewModel.aiConfig.collectAsStateWithLifecycle()
+  val aiProfiles by viewModel.aiProfiles.collectAsStateWithLifecycle()
+  val activeAiProfileId by viewModel.activeAiProfileId.collectAsStateWithLifecycle()
   val aiMessages by viewModel.aiMessages.collectAsStateWithLifecycle()
   val isAiLoading by viewModel.isAiLoading.collectAsStateWithLifecycle()
   val aiLiveStatus by viewModel.aiLiveStatus.collectAsStateWithLifecycle()
@@ -1056,18 +1058,25 @@ fun EasyDesignApp(viewModel: EasyDesignViewModel = viewModel()) {
         AiAssistantSheetContent(
           activeProject = state.activeProject,
           aiConfig = aiConfig,
+          savedProfiles = aiProfiles,
+          activeProfileId = activeAiProfileId,
           freeModels = openRouterFreeModels,
           messages = aiMessages,
           isLoading = isAiLoading,
           testStatus = aiTestStatus,
+          onSwitchProfile = viewModel::switchAiProfile,
+          onSwitchOffline = viewModel::switchToOfflineMode,
+          onSaveProfile = viewModel::saveAiProfile,
+          onDeleteProfile = viewModel::deleteAiProfile,
+          onTestProfile = viewModel::testAiProfile,
           onUpdateConfig = viewModel::updateAiConfig,
           onRemoveProvider = viewModel::removeAiProvider,
           onTestConnection = viewModel::testAiConnection,
           onRefreshFreeModels = viewModel::refreshOpenRouterFreeModels,
           onSendPrompt = { prompt -> viewModel.sendAiPrompt(prompt, state.activeProjectId) },
           onClearChat = viewModel::clearAiChat,
-          onApplyToActive = { objs, room ->
-            viewModel.applyAiLayoutToActiveProject(objs, room)
+          onApplyToActive = { objs, room, applyMode ->
+            viewModel.applyAiLayoutToActiveProject(objs, room, applyMode)
             showAiModal = false
           },
           onCreateNewProject = { title, cat, objs, room ->

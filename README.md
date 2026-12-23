@@ -7,18 +7,18 @@
 **Architectural 2D Floor-Plan, 3D Cutaway & Cost-Sheet Studio for Android**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-CC573F.svg?style=for-the-badge)](LICENSE)
-[![Version](https://img.shields.io/badge/Version-v1.7.0-1F2938.svg?style=for-the-badge)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-v1.8.0-1F2938.svg?style=for-the-badge)](CHANGELOG.md)
 [![Android](https://img.shields.io/badge/Android-API%2024%2B-3E7D7B.svg?style=for-the-badge&logo=android&logoColor=white)](app/build.gradle.kts)
 [![Kotlin](https://img.shields.io/badge/Kotlin-Compose%20%2B%20OpenGL%20ES%202.0-2B9BCF.svg?style=for-the-badge&logo=kotlin&logoColor=white)](app/build.gradle.kts)
 [![APK Release](https://img.shields.io/badge/Workflow-Build%20%26%20Release%20APK-CC573F.svg?style=for-the-badge)](.github/workflows/build-apk.yml)
 
-Design shops, rooms, houses, offices, and kitchens **privacy-first & offline** with crisp drafting accuracy, real-time 3D cutaway visualization, **Select 2+** multi-object spacing, **Export or Share** (PNG/PDF layout sheets with object clearances and optional itemized **Price Shortlist**), optional user-supplied **OpenRouter / Custom AI** with a moveable realtime floating AI button, **AES-256-GCM v3** encrypted local backups (one-time passphrase reveal, authenticated restore, custom SAF auto-backup folder, and redesigned 3-tab Vault), `allowBackup="false"`, and industry-standard CAD export—**zero trackers, zero bundled APIs or credentials, 100% open source under the MIT License**.
+Design shops, rooms, houses, offices, and kitchens **privacy-first & offline** with crisp drafting accuracy, real-time 3D cutaway visualization, **Select 2+** multi-object spacing, **Export or Share** (PNG/PDF layout sheets with object clearances and optional itemized **Price Shortlist**), optional user-supplied **Gemini / Claude / OpenRouter / Custom AI** with a **Saved AIs switcher** and automatic overlap resolution, **AES-256-GCM v3** encrypted local backups (one-time passphrase reveal, authenticated restore, custom SAF auto-backup folder, and redesigned 3-tab Vault), `allowBackup="false"`, and industry-standard CAD export—**zero trackers, zero bundled APIs or credentials, 100% open source under the MIT License**.
 
 </div>
 
 ---
 
-## Screenshots (v1.4.0–v1.7.0)
+## Screenshots (v1.4.0–v1.8.0)
 
 | Projects Dashboard | 2D Floor Plan & Space Modes | 3D Cutaway & Clearances | Auto-Updates & Local Vault |
 | :---: | :---: | :---: | :---: |

@@ -18,8 +18,10 @@ import com.example.data.PricedLayoutExporter
 import com.example.data.UpdateConfig
 import com.example.data.UpdateState
 import com.example.domain.GeometryEngine
+import com.example.model.AiApplyMode
 import com.example.model.AiChatMessage
 import com.example.model.AiConfig
+import com.example.model.AiProfile
 import com.example.model.AppScreen
 import com.example.model.AutoBackupConfig
 import com.example.model.BackupSnapshotMeta
@@ -72,6 +74,15 @@ class EasyDesignViewModel(application: Application) : AndroidViewModel(applicati
 
   private val _state = MutableStateFlow(storage.loadState())
   val state: StateFlow<EasyDesignState> = _state.asStateFlow()
+
+  private val _aiProfiles = MutableStateFlow(storage.loadAiProfiles())
+  val aiProfiles: StateFlow<List<AiProfile>> = _aiProfiles.asStateFlow()
+
+  private val _activeAiProfileId =
+    MutableStateFlow(
+      storage.loadActiveAiProfileId()?.takeIf { id -> _aiProfiles.value.any { it.id == id } }
+    )
+  val activeAiProfileId: StateFlow<String?> = _activeAiProfileId.asStateFlow()
 
   private val _aiConfig = MutableStateFlow(storage.loadAiConfig())
   val aiConfig: StateFlow<AiConfig> = _aiConfig.asStateFlow()
@@ -1447,43 +1458,147 @@ class EasyDesignViewModel(application: Application) : AndroidViewModel(applicati
     )
   }
 
-  // --- AI Feature (Offline-First + Optional OpenRouter & Custom Provider) ---
+  // --- AI Feature (Offline-First + Multi-Profile Gemini / Claude / OpenRouter / Custom) ---
+
+  fun saveAiProfile(profile: AiProfile, setActive: Boolean = true) {
+    if (profile.providerType == com.example.model.AiProviderType.NONE) {
+      switchToOfflineMode()
+      return
+    }
+    val existing = _aiProfiles.value.firstOrNull { it.id == profile.id }
+    val resolvedKey = profile.customApiKey.trim().ifEmpty { existing?.customApiKey.orEmpty() }
+    val normalized =
+      profile.copy(
+        displayName = profile.displayName.trim(),
+        baseUrl = profile.baseUrl.trim().ifBlank { profile.providerType.defaultBaseUrl },
+        modelId = profile.modelId.trim().ifBlank { profile.providerType.defaultModel },
+        customApiKey = resolvedKey,
+      )
+    val nextList =
+      if (existing != null) {
+        _aiProfiles.value.map { if (it.id == normalized.id) normalized else it }
+      } else {
+        _aiProfiles.value + normalized
+      }
+    val nextActiveId =
+      if (setActive || _activeAiProfileId.value == normalized.id) normalized.id else _activeAiProfileId.value
+    _aiProfiles.value = nextList
+    _activeAiProfileId.value = nextActiveId
+    val activeProfile = nextList.firstOrNull { it.id == nextActiveId }
+    _aiConfig.value = activeProfile?.toAiConfig() ?: AiConfig()
+    storage.saveAiProfiles(nextList, nextActiveId)
+    _shouldShowAiSuggestion.value = false
+    _aiTestStatus.value = "OK: Saved ${normalized.effectiveLabel()}"
+    mutateAndPersist(syncProjectTimestamp = false) { it.copy(showFloatingAiButton = true) }
+  }
+
+  fun switchAiProfile(profileId: String) {
+    val target = _aiProfiles.value.firstOrNull { it.id == profileId } ?: return
+    _activeAiProfileId.value = target.id
+    _aiConfig.value = target.toAiConfig()
+    storage.saveAiProfiles(_aiProfiles.value, target.id)
+    _shouldShowAiSuggestion.value = false
+    _aiTestStatus.value = "OK: Switched to ${target.effectiveLabel()}"
+    mutateAndPersist(syncProjectTimestamp = false) { it.copy(showFloatingAiButton = true) }
+  }
+
+  fun switchToOfflineMode() {
+    _activeAiProfileId.value = null
+    _aiConfig.value = AiConfig()
+    storage.saveAiProfiles(_aiProfiles.value, null)
+    _aiTestStatus.value = "OK: Offline Mode active · Saved AIs kept safely on device"
+  }
+
+  fun deleteAiProfile(profileId: String) {
+    val target = _aiProfiles.value.firstOrNull { it.id == profileId } ?: return
+    val nextList = _aiProfiles.value.filterNot { it.id == profileId }
+    val nextActiveId =
+      if (_activeAiProfileId.value == profileId) nextList.firstOrNull()?.id else _activeAiProfileId.value
+    _aiProfiles.value = nextList
+    _activeAiProfileId.value = nextActiveId
+    _aiConfig.value = nextList.firstOrNull { it.id == nextActiveId }?.toAiConfig() ?: AiConfig()
+    storage.saveAiProfiles(nextList, nextActiveId)
+    _aiTestStatus.value = "OK: Removed ${target.effectiveLabel()}"
+  }
+
+  fun testAiProfile(profile: AiProfile) {
+    val existing = _aiProfiles.value.firstOrNull { it.id == profile.id }
+    val resolvedKey = profile.customApiKey.trim().ifEmpty { existing?.customApiKey.orEmpty() }
+    val toTest =
+      profile.copy(
+        baseUrl = profile.baseUrl.trim().ifBlank { profile.providerType.defaultBaseUrl },
+        modelId = profile.modelId.trim().ifBlank { profile.providerType.defaultModel },
+        customApiKey = resolvedKey,
+      )
+    val cfg = toTest.toAiConfig()
+    if (!cfg.isProviderSelected()) {
+      _aiTestStatus.value = "Error: Add an AI provider (Gemini, Claude, or OpenRouter) first."
+      return
+    }
+    _isAiLoading.value = true
+    _aiTestStatus.value = "Testing ${toTest.effectiveLabel()}..."
+    viewModelScope.launch {
+      val res = AiClient.testConnection(cfg)
+      _isAiLoading.value = false
+      val isOk = res.isSuccess
+      val note = res.fold(onSuccess = { it }, onFailure = { it.message ?: "Connection failed" })
+      _aiTestStatus.value = if (isOk) "OK: $note" else "Error: $note"
+      val updatedList =
+        _aiProfiles.value.map { p ->
+          if (p.id == toTest.id) p.copy(lastTestOk = isOk, lastTestNote = note.take(90)) else p
+        }
+      if (updatedList != _aiProfiles.value) {
+        _aiProfiles.value = updatedList
+        storage.saveAiProfiles(updatedList, _activeAiProfileId.value)
+      }
+    }
+  }
 
   fun updateAiConfig(config: AiConfig) {
     if (!config.isProviderSelected()) {
       removeAiProvider()
       return
     }
-    _aiConfig.value = config
-    _shouldShowAiSuggestion.value = false
-    _aiTestStatus.value = "OK: Saved ${config.providerType.label} (${config.modelId.ifBlank { "default" }})"
-    storage.saveAiConfig(config)
-    mutateAndPersist(syncProjectTimestamp = false) { it.copy(showFloatingAiButton = true) }
+    val existingMatch =
+      _aiProfiles.value.firstOrNull {
+        it.id == _activeAiProfileId.value && it.providerType == config.providerType
+      }
+        ?: _aiProfiles.value.firstOrNull {
+          it.providerType == config.providerType && it.modelId == config.modelId
+        }
+    val profile =
+      if (existingMatch != null) {
+        existingMatch.copy(
+          baseUrl = config.baseUrl,
+          modelId = config.modelId,
+          customApiKey = config.customApiKey,
+        )
+      } else {
+        AiProfile.fromAiConfig(config)
+      }
+    saveAiProfile(profile, setActive = true)
   }
 
   fun removeAiProvider() {
     storage.clearAiConfig()
+    _aiProfiles.value = emptyList()
+    _activeAiProfileId.value = null
     _aiConfig.value = AiConfig()
-    _aiTestStatus.value = "OK: Switched to Offline Mode · Local API key cleared"
+    _aiTestStatus.value = "OK: Switched to Offline Mode · Local API keys cleared"
   }
 
   fun testAiConnection() {
-    val cfg = _aiConfig.value
-    if (!cfg.isProviderSelected()) {
-      _aiTestStatus.value = "Error: Add an AI provider (such as OpenRouter) first."
+    val active = _aiProfiles.value.firstOrNull { it.id == _activeAiProfileId.value }
+    if (active != null) {
+      testAiProfile(active)
       return
     }
-    _isAiLoading.value = true
-    _aiTestStatus.value = "Testing ${cfg.providerType.label}..."
-    viewModelScope.launch {
-      val res = AiClient.testConnection(cfg)
-      _isAiLoading.value = false
-      _aiTestStatus.value =
-        res.fold(
-          onSuccess = { "OK: $it" },
-          onFailure = { "Error: ${it.message}" },
-        )
+    val cfg = _aiConfig.value
+    if (!cfg.isProviderSelected()) {
+      _aiTestStatus.value = "Error: Add an AI provider (Gemini, Claude, or OpenRouter) first."
+      return
     }
+    testAiProfile(AiProfile.fromAiConfig(cfg))
   }
 
   fun refreshOpenRouterFreeModels() {
@@ -1517,11 +1632,14 @@ class EasyDesignViewModel(application: Application) : AndroidViewModel(applicati
         _aiMessages.value +
           AiChatMessage(
             isUser = false,
-            text = "EasyDesign is running in Offline Mode. Tap \"Add AI Provider\" to connect OpenRouter (free tier) or your own AI key.",
+            text = "EasyDesign is running in Offline Mode. Tap \"Add AI Provider\" to connect Gemini, Claude, OpenRouter, or your own key.",
             isError = true,
           )
       return
     }
+
+    val activeProfile = _aiProfiles.value.firstOrNull { it.id == _activeAiProfileId.value }
+    val activeLabel = activeProfile?.effectiveLabel() ?: currentCfg.providerType.shortLabel
 
     val current = syncActiveProjectInList(_state.value)
     val proj =
@@ -1536,11 +1654,12 @@ class EasyDesignViewModel(application: Application) : AndroidViewModel(applicati
           objects = emptyList(),
         )
 
+    val priorHistory = _aiMessages.value
     val userMsg = AiChatMessage(isUser = true, text = clean)
-    _aiMessages.value = _aiMessages.value + userMsg
+    _aiMessages.value = priorHistory + userMsg
     _isAiLoading.value = true
     _aiLiveElapsedSec.value = 0
-    _aiLiveStatus.value = "Starting ${currentCfg.providerType.label}..."
+    _aiLiveStatus.value = "Starting $activeLabel..."
     aiTimerJob?.cancel()
     aiTimerJob =
       viewModelScope.launch {
@@ -1558,12 +1677,16 @@ class EasyDesignViewModel(application: Application) : AndroidViewModel(applicati
           project = proj,
           unit = current.measurementUnit,
           onProgress = { stage -> _aiLiveStatus.value = stage },
+          history = priorHistory,
         )
       _isAiLoading.value = false
       aiTimerJob?.cancel()
       _aiLiveStatus.value =
         res.fold(
-          onSuccess = { "Done · ${it.suggestedObjects?.size ?: 0} items" },
+          onSuccess = {
+            if (it.suggestedObjects.isNullOrEmpty()) "Done"
+            else "Done · ${it.suggestedObjects.size} items"
+          },
           onFailure = { "Error · Tap to view" },
         )
       val replyMsg =
@@ -1575,6 +1698,9 @@ class EasyDesignViewModel(application: Application) : AndroidViewModel(applicati
               suggestedObjects = layoutResp.suggestedObjects,
               suggestedRoom = layoutResp.suggestedRoom,
               suggestedTitle = layoutResp.suggestedTitle,
+              providerLabel = activeLabel,
+              applyMode = layoutResp.applyMode,
+              layoutHealthNote = layoutResp.layoutHealthNote,
             )
           },
           onFailure = { err ->
@@ -1582,6 +1708,7 @@ class EasyDesignViewModel(application: Application) : AndroidViewModel(applicati
               isUser = false,
               text = err.message ?: "Could not reach AI provider.",
               isError = true,
+              providerLabel = activeLabel,
             )
           },
         )
@@ -1592,6 +1719,7 @@ class EasyDesignViewModel(application: Application) : AndroidViewModel(applicati
   fun applyAiLayoutToActiveProject(
     suggestedObjects: List<LayoutObject>,
     suggestedRoom: RoomConfig?,
+    applyMode: AiApplyMode = AiApplyMode.REPLACE,
   ) {
     val active = _state.value.activeProject
     if (active == null) {
@@ -1607,15 +1735,29 @@ class EasyDesignViewModel(application: Application) : AndroidViewModel(applicati
       val nextRoom = suggestedRoom ?: current.room
       val nextShutter = GeometryEngine.clampShutterToRoom(current.shutter, nextRoom)
       val clampedObjs = suggestedObjects.map { GeometryEngine.clampObjectToRoom(it, nextRoom) }
+      val finalObjs =
+        if (applyMode == AiApplyMode.ADD) {
+          val existingIds = current.objects.map { it.id }.toSet()
+          val existingKeys = current.objects.map { "${it.name.lowercase()}_${it.xIn}_${it.yIn}" }.toSet()
+          val additions =
+            clampedObjs.filter {
+              it.id !in existingIds && "${it.name.lowercase()}_${it.xIn}_${it.yIn}" !in existingKeys
+            }
+          current.objects.map { GeometryEngine.clampObjectToRoom(it, nextRoom) } + additions
+        } else {
+          clampedObjs
+        }
       current.copy(
         currentScreen = AppScreen.EDITOR,
         room = nextRoom,
         shutter = nextShutter,
-        objects = clampedObjs,
+        objects = finalObjs,
         selectedObjectId = null,
         spaceSelectedIds = emptySet(),
         hasInteracted = true,
-        statusMessage = "Applied AI layout (${clampedObjs.size} items)",
+        statusMessage =
+          if (applyMode == AiApplyMode.ADD) "Updated room with AI additions (${finalObjs.size} total)"
+          else "Applied AI layout (${finalObjs.size} items)",
       )
     }
   }

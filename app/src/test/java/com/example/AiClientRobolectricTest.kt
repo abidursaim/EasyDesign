@@ -4,8 +4,13 @@ import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.AiClient
+import com.example.data.AiLayoutOrganizer
 import com.example.data.LayoutStorage
+import com.example.domain.GeometryEngine
+import com.example.model.AiApplyMode
+import com.example.model.AiChatMessage
 import com.example.model.AiConfig
+import com.example.model.AiProfile
 import com.example.model.AiProviderType
 import com.example.model.AppScreen
 import com.example.model.LayoutObject
@@ -13,6 +18,8 @@ import com.example.model.LayoutProject
 import com.example.model.MeasurementUnit
 import com.example.model.ProjectCategory
 import com.example.model.RoomConfig
+import com.example.model.ShutterConfig
+import com.example.model.WallSide
 import com.example.viewmodel.EasyDesignViewModel
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
@@ -433,4 +440,230 @@ class AiClientRobolectricTest {
       assertEquals(3, attempt)
       assertEquals("Ready to help plan your shop.", res.getOrThrow().explanation)
     }
+
+  @Test
+  fun `gemini native protocol sends x-goog-api-key header, skips thought parts, and parses layout`() =
+    runBlocking {
+      var capturedUrl = ""
+      var capturedKeyHeader = ""
+      var capturedBody = ""
+
+      val mockClient =
+        OkHttpClient.Builder()
+          .addInterceptor { chain ->
+            val req = chain.request()
+            capturedUrl = req.url.toString()
+            capturedKeyHeader = req.header("x-goog-api-key").orEmpty()
+            val buf = Buffer()
+            req.body?.writeTo(buf)
+            capturedBody = buf.readUtf8()
+
+            val body =
+              """
+              {
+                "modelVersion": "gemini-2.5-flash",
+                "candidates": [{
+                  "finishReason": "STOP",
+                  "content": {
+                    "role": "model",
+                    "parts": [
+                      {"text": "Internal spatial check...", "thought": true},
+                      {"text": "Organized neatly.\n```json\n{\"title\":\"Studio\",\"mode\":\"replace\",\"room\":{\"widthIn\":100,\"lengthIn\":120,\"wallHeightIn\":96},\"objects\":[{\"name\":\"Desk\",\"widthIn\":48,\"depthIn\":24,\"heightIn\":30,\"elevationIn\":0,\"xIn\":4,\"yIn\":4,\"rotation\":0,\"color\":\"#3E7D7B\",\"category\":\"Work\",\"price\":200}]}\n```"}
+                    ]
+                  }
+                }]
+              }
+              """.trimIndent()
+            Response.Builder()
+              .request(req)
+              .protocol(Protocol.HTTP_1_1)
+              .code(200)
+              .message("OK")
+              .body(body.toResponseBody("application/json".toMediaType()))
+              .build()
+          }
+          .build()
+
+      val cfg =
+        AiConfig(
+          providerType = AiProviderType.GEMINI,
+          baseUrl = AiProviderType.GEMINI.defaultBaseUrl,
+          modelId = "gemini-2.5-flash",
+          customApiKey = "AIza-unit-test-key",
+        )
+      val proj = LayoutProject(id = "pg", name = "Studio", category = ProjectCategory.OFFICE, room = RoomConfig(100, 120, 96))
+      val history = listOf(
+        AiChatMessage(isUser = true, text = "I want a bright office"),
+        AiChatMessage(isUser = false, text = "How big is the desk?"),
+      )
+      val res = AiClient.generateLayoutAdvice(cfg, "Use a 48x24 desk", proj, MeasurementUnit.FT_IN, mockClient, retryDelayMs = 0L, history = history)
+      assertTrue(res.isSuccess)
+      assertEquals("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent", capturedUrl)
+      assertFalse("API key must never appear in URL", capturedUrl.contains("AIza"))
+      assertEquals("AIza-unit-test-key", capturedKeyHeader)
+      val reqJson = JSONObject(capturedBody)
+      assertTrue(reqJson.has("system_instruction"))
+      assertEquals(3, reqJson.getJSONArray("contents").length())
+      assertEquals("Studio", res.getOrThrow().suggestedTitle)
+      assertEquals(1, res.getOrThrow().suggestedObjects?.size)
+      assertFalse(res.getOrThrow().explanation.contains("Internal spatial check"))
+    }
+
+  @Test
+  fun `claude native protocol sends anthropic headers, skips thinking blocks, and parses ADD mode`() =
+    runBlocking {
+      var capturedUrl = ""
+      var capturedApiKey = ""
+      var capturedVersion = ""
+      var capturedBody = ""
+
+      val mockClient =
+        OkHttpClient.Builder()
+          .addInterceptor { chain ->
+            val req = chain.request()
+            capturedUrl = req.url.toString()
+            capturedApiKey = req.header("x-api-key").orEmpty()
+            capturedVersion = req.header("anthropic-version").orEmpty()
+            val buf = Buffer()
+            req.body?.writeTo(buf)
+            capturedBody = buf.readUtf8()
+
+            val body =
+              """
+              {
+                "id": "msg_123",
+                "model": "claude-sonnet-4-20250514",
+                "stop_reason": "end_turn",
+                "content": [
+                  {"type": "thinking", "thinking": "Checking door swing..."},
+                  {"type": "text", "text": "Added a stool next to the counter.\n```json\n{\"mode\":\"add\",\"objects\":[{\"name\":\"Stool\",\"widthIn\":16,\"depthIn\":16,\"heightIn\":24,\"elevationIn\":0,\"xIn\":12,\"yIn\":12,\"rotation\":0,\"color\":\"#CC573F\",\"category\":\"Seating\",\"price\":45}]}\n```"}
+                ]
+              }
+              """.trimIndent()
+            Response.Builder()
+              .request(req)
+              .protocol(Protocol.HTTP_1_1)
+              .code(200)
+              .message("OK")
+              .body(body.toResponseBody("application/json".toMediaType()))
+              .build()
+          }
+          .build()
+
+      val cfg =
+        AiConfig(
+          providerType = AiProviderType.CLAUDE,
+          baseUrl = "https://api.anthropic.com",
+          modelId = "claude-sonnet-4-20250514",
+          customApiKey = "sk-ant-unit-test",
+        )
+      val existingCounter = LayoutObject(
+        name = "Counter",
+        widthIn = 40,
+        depthIn = 20,
+        heightIn = 36,
+        elevationIn = 0,
+        xIn = 4,
+        yIn = 4,
+        rotation = 0,
+        color = "#3E7D7B",
+        category = "Display",
+        price = 300.0,
+      )
+      val proj = LayoutProject(
+        id = "pc",
+        name = "Cafe",
+        category = ProjectCategory.SHOP,
+        room = RoomConfig(120, 120, 96),
+        objects = listOf(existingCounter),
+      )
+      val res = AiClient.generateLayoutAdvice(cfg, "Add a stool", proj, MeasurementUnit.FT_IN, mockClient, retryDelayMs = 0L)
+      assertTrue(res.isSuccess)
+      assertEquals("https://api.anthropic.com/v1/messages", capturedUrl)
+      assertEquals("sk-ant-unit-test", capturedApiKey)
+      assertEquals("2023-06-01", capturedVersion)
+      val reqJson = JSONObject(capturedBody)
+      assertTrue(reqJson.getString("system").contains("EasyDesign"))
+      assertEquals(AiApplyMode.ADD, res.getOrThrow().applyMode)
+      val merged = res.getOrThrow().suggestedObjects!!
+      assertEquals(2, merged.size)
+      assertFalse(
+        "Auto-resolver should prevent overlapping stool and counter",
+        GeometryEngine.xyOverlaps(merged[0], merged[1]) && GeometryEngine.zOverlaps(merged[0], merged[1]),
+      )
+    }
+
+  @Test
+  fun `layout organizer context reports walls, door keep-clear, rotated size, and overlap repair preserves price`() {
+    val room = RoomConfig(widthIn = 120, lengthIn = 120, wallHeightIn = 96)
+    val shutter = ShutterConfig(wall = WallSide.FRONT, widthIn = 36, offsetIn = 40)
+    val a = LayoutObject(name = "Counter", widthIn = 48, depthIn = 20, heightIn = 36, elevationIn = 0, xIn = 10, yIn = 10, rotation = 90, color = "#3E7D7B", category = "Display", price = 500.0)
+    val b = LayoutObject(name = "Rack", widthIn = 36, depthIn = 18, heightIn = 60, elevationIn = 0, xIn = 12, yIn = 12, rotation = 0, color = "#CC573F", category = "Storage", price = 250.0)
+    val proj = LayoutProject(id = "po", name = "Corner Shop", category = ProjectCategory.SHOP, room = room, shutter = shutter, objects = listOf(a, b))
+
+    val ctx = AiLayoutOrganizer.buildLayoutContextPrompt(proj, MeasurementUnit.FT_IN, "Fix overlaps")
+    assertTrue(ctx.contains("WALLS: BACK=(y=0)"))
+    assertTrue(ctx.contains("KEEP_CLEAR="))
+    assertTrue(ctx.contains("eff=20x48in"))
+    assertTrue(ctx.contains("OVERLAPS(1)"))
+
+    val sanitized = AiLayoutOrganizer.sanitizeAndResolveLayout(
+      parsedObjects = listOf(a.copy(price = 0.0), b.copy(price = 0.0)),
+      existingObjects = listOf(a, b),
+      room = room,
+      shutter = shutter,
+      applyMode = AiApplyMode.REPLACE,
+      roomChanged = false,
+    )
+    assertEquals(2, sanitized.objects.size)
+    assertEquals(500.0, sanitized.objects[0].price, 0.01)
+    assertEquals(250.0, sanitized.objects[1].price, 0.01)
+    assertTrue(sanitized.adjustedCount >= 1)
+    assertTrue(sanitized.healthNote.contains("0 overlaps"))
+  }
+
+  @Test
+  fun `viewmodel saves multiple AI profiles, switches between them, pauses offline without deleting, and deletes cleanly`() {
+    val app = ApplicationProvider.getApplicationContext<Application>()
+    app.getSharedPreferences("easydesign_layout_storage", Context.MODE_PRIVATE).edit().clear().commit()
+    val vm = EasyDesignViewModel(app)
+
+    val gemini = AiProfile(
+      id = "p_gem",
+      displayName = "Fast Gemini",
+      providerType = AiProviderType.GEMINI,
+      modelId = "gemini-2.5-flash",
+      customApiKey = "AIza-gem",
+    )
+    val claude = AiProfile(
+      id = "p_cld",
+      displayName = "Architect Claude",
+      providerType = AiProviderType.CLAUDE,
+      modelId = "claude-sonnet-4-20250514",
+      customApiKey = "sk-ant-cld",
+    )
+
+    vm.saveAiProfile(gemini, setActive = true)
+    vm.saveAiProfile(claude, setActive = true)
+    assertEquals(2, vm.aiProfiles.value.size)
+    assertEquals("p_cld", vm.activeAiProfileId.value)
+    assertEquals(AiProviderType.CLAUDE, vm.aiConfig.value.providerType)
+
+    vm.switchAiProfile("p_gem")
+    assertEquals("p_gem", vm.activeAiProfileId.value)
+    assertEquals(AiProviderType.GEMINI, vm.aiConfig.value.providerType)
+
+    // Pausing to offline keeps saved profiles persisted
+    vm.switchToOfflineMode()
+    assertEquals(null, vm.activeAiProfileId.value)
+    assertEquals(AiProviderType.NONE, vm.aiConfig.value.providerType)
+    assertEquals(2, LayoutStorage(app).loadAiProfiles().size)
+
+    // Deleting one keeps the other
+    vm.switchAiProfile("p_gem")
+    vm.deleteAiProfile("p_gem")
+    assertEquals(1, vm.aiProfiles.value.size)
+    assertEquals("p_cld", vm.activeAiProfileId.value)
+    assertEquals(AiProviderType.CLAUDE, vm.aiConfig.value.providerType)
+  }
 }

@@ -1,6 +1,8 @@
 package com.example.data
 
 import com.example.domain.GeometryEngine
+import com.example.model.AiApplyMode
+import com.example.model.AiChatMessage
 import com.example.model.AiConfig
 import com.example.model.AiLayoutResponse
 import com.example.model.AiProviderType
@@ -9,7 +11,7 @@ import com.example.model.LayoutObject
 import com.example.model.LayoutProject
 import com.example.model.MeasurementUnit
 import com.example.model.RoomConfig
-import com.example.model.UnitFormat
+import com.example.model.ShutterConfig
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
@@ -165,40 +167,77 @@ object AiClient {
         )
       }
 
-      val isOpenRouter = isOpenRouterEndpoint(url)
-      val payload =
-        JSONObject().apply {
-          put("model", model)
-          put("max_tokens", PING_MAX_TOKENS)
-          put("temperature", 0.0)
-          if (isOpenRouter) {
-            put("reasoning", JSONObject().put("effort", "low"))
-          }
-          put(
-            "messages",
-            JSONArray().put(
+      val t0 = System.currentTimeMillis()
+      val pingResult =
+        when (config.providerType) {
+          AiProviderType.GEMINI ->
+            AiProviderProtocols.executeGemini(
+              baseUrl = url,
+              modelId = model,
+              apiKey = apiKey,
+              systemPrompt = null,
+              history = emptyList(),
+              userPrompt = "Reply with OK.",
+              maxOutputTokens = 256,
+              temperature = 0.0,
+              httpClient = httpClient,
+              allowThoughtAsReply = true,
+            ).map { ParsedChatResult(it.text, it.routedModel) }
+          AiProviderType.CLAUDE ->
+            AiProviderProtocols.executeClaude(
+              baseUrl = url,
+              modelId = model,
+              apiKey = apiKey,
+              systemPrompt = null,
+              history = emptyList(),
+              userPrompt = "Reply with OK.",
+              maxTokens = 256,
+              temperature = 0.0,
+              httpClient = httpClient,
+              allowThinkingAsReply = true,
+            ).map { ParsedChatResult(it.text, it.routedModel) }
+          else -> {
+            val isOpenRouter = isOpenRouterEndpoint(url)
+            val payload =
               JSONObject().apply {
-                put("role", "user")
-                put("content", "Reply with OK.")
+                put("model", model)
+                put("max_tokens", PING_MAX_TOKENS)
+                put("temperature", 0.0)
+                if (isOpenRouter) {
+                  put("reasoning", JSONObject().put("effort", "low"))
+                }
+                put(
+                  "messages",
+                  JSONArray().put(
+                    JSONObject().apply {
+                      put("role", "user")
+                      put("content", "Reply with OK.")
+                    }
+                  ),
+                )
               }
-            ),
-          )
+            executeChatRequestWithRetry(
+              url = url,
+              apiKey = apiKey,
+              basePayload = payload,
+              httpClient = httpClient,
+              allowReasoningAsReply = true,
+              retryMaxTokens = PING_RETRY_MAX_TOKENS,
+              isAutoModel = isOpenRouter && isOpenRouterAutoModel(model),
+              retryDelayMs = retryDelayMs,
+            )
+          }
         }
 
-      val t0 = System.currentTimeMillis()
-      executeChatRequestWithRetry(
-        url = url,
-        apiKey = apiKey,
-        basePayload = payload,
-        httpClient = httpClient,
-        allowReasoningAsReply = true,
-        retryMaxTokens = PING_RETRY_MAX_TOKENS,
-        isAutoModel = isOpenRouter && isOpenRouterAutoModel(model),
-        retryDelayMs = retryDelayMs,
-      ).map { parsed ->
+      val isOpenRouter = config.providerType != AiProviderType.GEMINI &&
+        config.providerType != AiProviderType.CLAUDE &&
+        isOpenRouterEndpoint(url)
+      pingResult.map { parsed ->
         val dt = System.currentTimeMillis() - t0
         val routedNote =
-          if (isOpenRouter && isOpenRouterAutoModel(model) && !parsed.routedModel.isNullOrBlank()) {
+          if ((isOpenRouter && isOpenRouterAutoModel(model) || config.providerType == AiProviderType.GEMINI || config.providerType == AiProviderType.CLAUDE) &&
+            !parsed.routedModel.isNullOrBlank()
+          ) {
             " via ${parsed.routedModel}"
           } else {
             ""
@@ -215,11 +254,12 @@ object AiClient {
     httpClient: OkHttpClient = defaultClient,
     onProgress: ((String) -> Unit)? = null,
     retryDelayMs: Long = 800L,
+    history: List<AiChatMessage> = emptyList(),
   ): Result<AiLayoutResponse> =
     withContext(Dispatchers.IO) {
       if (!config.isProviderSelected()) {
         return@withContext Result.failure(
-          IllegalStateException("EasyDesign is in Offline Mode. Tap \"Add AI Provider\" to connect OpenRouter or your own AI key.")
+          IllegalStateException("EasyDesign is in Offline Mode. Tap \"Add AI Provider\" to connect Gemini, Claude, OpenRouter, or your own key.")
         )
       }
 
@@ -242,71 +282,133 @@ object AiClient {
         )
       }
 
-      val compactObjects =
-        if (project.objects.isEmpty()) "none"
-        else
-          project.objects.joinToString("; ") { o ->
-            "${o.name} ${o.widthIn}x${o.depthIn}x${o.heightIn}@${o.xIn},${o.yIn} e${o.elevationIn} r${o.rotation}"
-          }
-
-      val isOpenRouter = isOpenRouterEndpoint(url)
-      val isAutoModel = isOpenRouter && isOpenRouterAutoModel(model)
       val systemPrompt = buildSystemPrompt(project.room, unit)
+      val contextPrompt = AiLayoutOrganizer.buildLayoutContextPrompt(project, unit, userPrompt)
+      val compactHistory = AiProviderProtocols.buildCompactHistory(history, userPrompt)
 
-      val contextPrompt =
-        "Space:\"${project.name}\"(${project.category.label}) " +
-          "${project.room.widthIn}x${project.room.lengthIn}x${project.room.wallHeightIn}in " +
-          "Door:${project.shutter.swingType.shortLabel}/${project.shutter.wall.name}/${project.shutter.widthIn}x${project.shutter.heightIn}in@${project.shutter.offsetIn}in" +
-            "/${project.shutter.mountSide.shortLabel}/${project.shutter.boxType.shortLabel}${if (project.shutter.hasVisibleBox) "(${project.shutter.boxDepthIn}in)" else ""}/open${project.shutter.openPercent}%. " +
-            "Items:[$compactObjects]. Ask:$userPrompt"
-
-      val payload =
-        JSONObject().apply {
-          put("model", model)
-          put("temperature", 0.3)
-          put("max_tokens", if (isOpenRouter) LAYOUT_OPENROUTER_MAX_TOKENS else LAYOUT_STANDARD_MAX_TOKENS)
-          if (isOpenRouter) {
-            put("reasoning", JSONObject().put("effort", "low"))
+      onProgress?.invoke("Connecting to ${config.providerType.shortLabel}...")
+      val rawResult: Result<ParsedChatResult> =
+        when (config.providerType) {
+          AiProviderType.GEMINI -> {
+            val first =
+              AiProviderProtocols.executeGemini(
+                baseUrl = url,
+                modelId = model,
+                apiKey = apiKey,
+                systemPrompt = systemPrompt,
+                history = compactHistory,
+                userPrompt = contextPrompt,
+                maxOutputTokens = LAYOUT_OPENROUTER_MAX_TOKENS,
+                temperature = 0.25,
+                httpClient = httpClient,
+                allowThoughtAsReply = false,
+                onProgress = onProgress,
+              )
+            if (first.exceptionOrNull() is AiProviderProtocols.TokenLimitRetryException) {
+              onProgress?.invoke("Expanding Gemini token budget & retrying...")
+              AiProviderProtocols.executeGemini(
+                baseUrl = url,
+                modelId = model,
+                apiKey = apiKey,
+                systemPrompt = systemPrompt,
+                history = compactHistory,
+                userPrompt = "$contextPrompt\nOutput concise answer and complete valid JSON immediately.",
+                maxOutputTokens = LAYOUT_RETRY_MAX_TOKENS,
+                temperature = 0.2,
+                httpClient = httpClient,
+                allowThoughtAsReply = false,
+                onProgress = onProgress,
+              )
+            } else {
+              first
+            }.map { ParsedChatResult(it.text, it.routedModel) }
           }
-          put(
-            "messages",
-            JSONArray().apply {
-              put(JSONObject().apply {
-                put("role", "system")
-                put("content", systemPrompt)
-              })
-              put(JSONObject().apply {
-                put("role", "user")
-                put("content", contextPrompt)
-              })
-            },
-          )
+          AiProviderType.CLAUDE -> {
+            val first =
+              AiProviderProtocols.executeClaude(
+                baseUrl = url,
+                modelId = model,
+                apiKey = apiKey,
+                systemPrompt = systemPrompt,
+                history = compactHistory,
+                userPrompt = contextPrompt,
+                maxTokens = LAYOUT_OPENROUTER_MAX_TOKENS,
+                temperature = 0.25,
+                httpClient = httpClient,
+                allowThinkingAsReply = false,
+                onProgress = onProgress,
+              )
+            if (first.exceptionOrNull() is AiProviderProtocols.TokenLimitRetryException) {
+              onProgress?.invoke("Expanding Claude token budget & retrying...")
+              AiProviderProtocols.executeClaude(
+                baseUrl = url,
+                modelId = model,
+                apiKey = apiKey,
+                systemPrompt = systemPrompt,
+                history = compactHistory,
+                userPrompt = "$contextPrompt\nOutput concise answer and complete valid JSON immediately.",
+                maxTokens = LAYOUT_RETRY_MAX_TOKENS,
+                temperature = 0.2,
+                httpClient = httpClient,
+                allowThinkingAsReply = false,
+                onProgress = onProgress,
+              )
+            } else {
+              first
+            }.map { ParsedChatResult(it.text, it.routedModel) }
+          }
+          else -> {
+            val isOpenRouter = isOpenRouterEndpoint(url)
+            val isAutoModel = isOpenRouter && isOpenRouterAutoModel(model)
+            val messages =
+              JSONArray().apply {
+                put(JSONObject().apply {
+                  put("role", "system")
+                  put("content", systemPrompt)
+                })
+                compactHistory.forEach { turn ->
+                  put(JSONObject().apply {
+                    put("role", if (turn.isUser) "user" else "assistant")
+                    put("content", turn.text)
+                  })
+                }
+                put(JSONObject().apply {
+                  put("role", "user")
+                  put("content", contextPrompt)
+                })
+              }
+            val payload =
+              JSONObject().apply {
+                put("model", model)
+                put("temperature", 0.25)
+                put("max_tokens", if (isOpenRouter) LAYOUT_OPENROUTER_MAX_TOKENS else LAYOUT_STANDARD_MAX_TOKENS)
+                if (isOpenRouter) {
+                  put("reasoning", JSONObject().put("effort", "low"))
+                }
+                put("messages", messages)
+              }
+            executeChatRequestWithRetry(
+              url = url,
+              apiKey = apiKey,
+              basePayload = payload,
+              httpClient = httpClient,
+              allowReasoningAsReply = false,
+              retryMaxTokens = LAYOUT_RETRY_MAX_TOKENS,
+              isAutoModel = isAutoModel,
+              retryDelayMs = retryDelayMs,
+              onProgress = onProgress,
+            )
+          }
         }
 
-      onProgress?.invoke("Connecting to ${config.providerType.label}...")
-      executeChatRequestWithRetry(
-        url = url,
-        apiKey = apiKey,
-        basePayload = payload,
-        httpClient = httpClient,
-        allowReasoningAsReply = false,
-        retryMaxTokens = LAYOUT_RETRY_MAX_TOKENS,
-        isAutoModel = isAutoModel,
-        retryDelayMs = retryDelayMs,
-        onProgress = onProgress,
-      ).map { parsed ->
-        onProgress?.invoke("Parsing layout...")
-        parseLayoutReply(parsed.text, project.room)
+      rawResult.map { parsed ->
+        onProgress?.invoke("Organizing & checking clearances...")
+        parseLayoutReply(parsed.text, project.room, project)
       }
     }
 
   internal fun buildSystemPrompt(room: RoomConfig, unit: MeasurementUnit): String =
-    "EasyDesign AI Space Architect. " +
-      "Tools: 2D/3D, 11 door/shutter/archway types, clearances, PNG/PDF shortlist, DXF/OBJ/SVG. " +
-      "Coords:in top-left (0..${room.widthIn},0..${room.lengthIn}),${unit.shortLabel}. " +
-      "Make layout efficiently: zero overlap, in-bounds, >=30in walkways, clear door swing, tall units flush on walls, logical zones. " +
-      "Use low tokens; answer directly. If unclear, ask 1-2 short questions. " +
-      "For create/edit add ```json {\"title\":\"\",\"room\":{\"widthIn\":${room.widthIn},\"lengthIn\":${room.lengthIn},\"wallHeightIn\":${room.wallHeightIn}},\"objects\":[{\"name\":\"\",\"widthIn\":48,\"depthIn\":20,\"heightIn\":36,\"elevationIn\":0,\"xIn\":0,\"yIn\":0,\"rotation\":0,\"color\":\"#0284C7\",\"category\":\"Display\"}]}``` (rot:0/90/180/270). Omit JSON for advice."
+    AiLayoutOrganizer.buildSystemPrompt(room, unit)
 
   internal fun buildChatRequest(
     url: String,
@@ -633,7 +735,11 @@ object AiClient {
     return null
   }
 
-  internal fun parseLayoutReply(rawText: String, fallbackRoom: RoomConfig): AiLayoutResponse {
+  internal fun parseLayoutReply(
+    rawText: String,
+    fallbackRoom: RoomConfig,
+    existingProject: LayoutProject? = null,
+  ): AiLayoutResponse {
     val cleanedText = stripThinkBlocks(rawText)
     val fenceRegex = Regex("```(?:json)?\\s*([\\s\\S]*?)```", RegexOption.IGNORE_CASE)
     val fenceMatches = fenceRegex.findAll(cleanedText).toList()
@@ -674,6 +780,8 @@ object AiClient {
 
     return runCatching {
       val root = JSONObject(jsonCandidate)
+      val modeRaw = root.optString("mode", "replace").trim().lowercase()
+      val applyMode = if (modeRaw == "add" || modeRaw == "append" || modeRaw == "merge") AiApplyMode.ADD else AiApplyMode.REPLACE
       val roomJson = root.optJSONObject("room")
       val parsedRoom =
         if (roomJson != null) {
@@ -685,15 +793,18 @@ object AiClient {
         } else {
           fallbackRoom
         }
+      val roomChanged = parsedRoom != fallbackRoom
 
       val arr = root.optJSONArray("objects")
-      val parsedObjs =
+      val rawObjs =
         if (arr != null && arr.length() > 0) {
           val list = mutableListOf<LayoutObject>()
           for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
             val rawColor = o.optString("color", DefaultData.swatchPalette[i % DefaultData.swatchPalette.size])
-            val cleanColor = if (rawColor.startsWith("#") && rawColor.length == 7) rawColor else DefaultData.swatchPalette[i % DefaultData.swatchPalette.size]
+            val cleanColor =
+              if (rawColor.startsWith("#") && rawColor.length == 7) rawColor
+              else DefaultData.swatchPalette[i % DefaultData.swatchPalette.size]
             val rawRot = ((o.optInt("rotation", 0) % 360) + 360) % 360
             val snappedRot = ((rawRot + 45) / 90 * 90) % 360
             val rawPrice = o.optDouble("price", 0.0)
@@ -719,15 +830,40 @@ object AiClient {
           null
         }
 
+      val sanitized =
+        rawObjs?.let { objs ->
+          if (existingProject != null) {
+            AiLayoutOrganizer.sanitizeAndResolveLayout(
+              parsedObjects = objs,
+              existingObjects = existingProject.objects,
+              room = parsedRoom,
+              shutter = existingProject.shutter,
+              applyMode = applyMode,
+              roomChanged = roomChanged,
+            )
+          } else {
+            AiLayoutOrganizer.sanitizeAndResolveLayout(
+              parsedObjects = objs,
+              existingObjects = emptyList(),
+              room = parsedRoom,
+              shutter = ShutterConfig(),
+              applyMode = AiApplyMode.REPLACE,
+              roomChanged = true,
+            )
+          }
+        }
+
       val title = root.optString("title").ifBlank { null }
       val finalExplanation =
         root.optString("explanation").ifBlank { explanationText }
 
       AiLayoutResponse(
         explanation = finalExplanation,
-        suggestedObjects = parsedObjs,
+        suggestedObjects = sanitized?.objects,
         suggestedRoom = if (roomJson != null) parsedRoom else null,
         suggestedTitle = title,
+        applyMode = if (existingProject != null && applyMode == AiApplyMode.ADD) AiApplyMode.ADD else AiApplyMode.REPLACE,
+        layoutHealthNote = sanitized?.healthNote,
       )
     }
       .getOrElse {

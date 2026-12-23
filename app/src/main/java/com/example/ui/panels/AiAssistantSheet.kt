@@ -4,8 +4,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,16 +21,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudOff
-import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.MenuBook
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -59,16 +53,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.model.AiApplyMode
 import com.example.model.AiChatMessage
 import com.example.model.AiConfig
+import com.example.model.AiProfile
 import com.example.model.AiProviderType
 import com.example.model.LayoutObject
 import com.example.model.LayoutProject
 import com.example.model.ProjectCategory
 import com.example.model.RoomConfig
+import com.example.ui.theme.ClearanceAmber
 import com.example.ui.theme.ClearanceGreen
 import com.example.ui.theme.ClearanceRed
 import com.example.ui.theme.VermilionAccent
@@ -77,17 +73,24 @@ import com.example.ui.theme.VermilionAccent
 fun AiAssistantSheetContent(
   activeProject: LayoutProject?,
   aiConfig: AiConfig,
+  savedProfiles: List<AiProfile> = emptyList(),
+  activeProfileId: String? = null,
   freeModels: List<Pair<String, String>>,
   messages: List<AiChatMessage>,
   isLoading: Boolean,
   testStatus: String?,
+  onSwitchProfile: (String) -> Unit = {},
+  onSwitchOffline: () -> Unit = {},
+  onSaveProfile: (AiProfile, Boolean) -> Unit = { _, _ -> },
+  onDeleteProfile: (String) -> Unit = {},
+  onTestProfile: (AiProfile) -> Unit = {},
   onUpdateConfig: (AiConfig) -> Unit,
   onRemoveProvider: () -> Unit,
   onTestConnection: () -> Unit,
   onRefreshFreeModels: () -> Unit,
   onSendPrompt: (String) -> Unit,
   onClearChat: () -> Unit,
-  onApplyToActive: (List<LayoutObject>, RoomConfig?) -> Unit,
+  onApplyToActive: (List<LayoutObject>, RoomConfig?, AiApplyMode) -> Unit,
   onCreateNewProject: (String?, ProjectCategory, List<LayoutObject>, RoomConfig?) -> Unit,
   onClose: () -> Unit,
   initialTab: Int = 0,
@@ -97,8 +100,9 @@ fun AiAssistantSheetContent(
   onToggleFloatingAiButton: (Boolean) -> Unit = {},
 ) {
   var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
+  var preselectedProvider by remember { mutableStateOf<AiProviderType?>(null) }
 
-  Column(modifier = Modifier.fillMaxWidth().heightIn(min = 420.dp, max = 650.dp)) {
+  Column(modifier = Modifier.fillMaxWidth().heightIn(min = 420.dp, max = 680.dp)) {
     Row(
       modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
       verticalAlignment = Alignment.CenterVertically,
@@ -139,7 +143,10 @@ fun AiAssistantSheetContent(
         selected = selectedTab == 1,
         onClick = { selectedTab = 1 },
         text = {
-          Text(if (aiConfig.isProviderSelected()) "Provider & Key" else "Add Provider")
+          Text(
+            if (savedProfiles.isNotEmpty()) "My AIs (${savedProfiles.size})"
+            else "Add AI"
+          )
         },
         modifier = Modifier.testTag("ai_tab_provider"),
       )
@@ -156,11 +163,15 @@ fun AiAssistantSheetContent(
         AiChatTab(
           activeProject = activeProject,
           aiConfig = aiConfig,
+          savedProfiles = savedProfiles,
+          activeProfileId = activeProfileId,
           messages = messages,
           isLoading = isLoading,
           aiLiveStatus = aiLiveStatus,
           aiLiveElapsedSec = aiLiveElapsedSec,
           showFloatingAiButton = showFloatingAiButton,
+          onSwitchProfile = onSwitchProfile,
+          onSwitchOffline = onSwitchOffline,
           onToggleFloatingAiButton = onToggleFloatingAiButton,
           onSendPrompt = onSendPrompt,
           onOpenProviderTab = { selectedTab = 1 },
@@ -171,27 +182,30 @@ fun AiAssistantSheetContent(
       1 ->
         AiProviderSettingsTab(
           aiConfig = aiConfig,
+          savedProfiles = savedProfiles,
+          activeProfileId = activeProfileId,
+          preselectedProvider = preselectedProvider,
           freeModels = freeModels,
           isLoading = isLoading,
           testStatus = testStatus,
-          onUpdateConfig = onUpdateConfig,
-          onSavedNavigateToPrompt = { selectedTab = 0 },
-          onRemoveProvider = onRemoveProvider,
-          onTestConnection = onTestConnection,
+          onSwitchProfile = onSwitchProfile,
+          onSwitchOffline = onSwitchOffline,
+          onSaveProfile = onSaveProfile,
+          onDeleteProfile = onDeleteProfile,
+          onTestProfile = onTestProfile,
+          onRemoveAllProviders = onRemoveProvider,
           onRefreshFreeModels = onRefreshFreeModels,
+          onSavedNavigateToPrompt = {
+            preselectedProvider = null
+            selectedTab = 0
+          },
           onOpenManualTab = { selectedTab = 2 },
         )
       else ->
         AiManualTab(
           onOpenProviderTab = { selectedTab = 1 },
-          onSelectPreset = { provider ->
-            onUpdateConfig(
-              aiConfig.copy(
-                providerType = provider,
-                baseUrl = provider.defaultBaseUrl,
-                modelId = provider.defaultModel,
-              )
-            )
+          onSelectPreset = { preset ->
+            preselectedProvider = preset
             selectedTab = 1
           },
         )
@@ -203,27 +217,42 @@ fun AiAssistantSheetContent(
 private fun AiChatTab(
   activeProject: LayoutProject?,
   aiConfig: AiConfig,
+  savedProfiles: List<AiProfile>,
+  activeProfileId: String?,
   messages: List<AiChatMessage>,
   isLoading: Boolean,
   aiLiveStatus: String?,
   aiLiveElapsedSec: Int,
   showFloatingAiButton: Boolean,
+  onSwitchProfile: (String) -> Unit,
+  onSwitchOffline: () -> Unit,
   onToggleFloatingAiButton: (Boolean) -> Unit,
   onSendPrompt: (String) -> Unit,
   onOpenProviderTab: () -> Unit,
   onOpenManualTab: () -> Unit,
-  onApplyToActive: (List<LayoutObject>, RoomConfig?) -> Unit,
+  onApplyToActive: (List<LayoutObject>, RoomConfig?, AiApplyMode) -> Unit,
   onCreateNewProject: (String?, ProjectCategory, List<LayoutObject>, RoomConfig?) -> Unit,
 ) {
   var promptText by remember { mutableStateOf("") }
   val isProviderSelected = aiConfig.isProviderSelected()
   val hasUsableConfig = aiConfig.hasUsableKey()
+  val activeProfile = savedProfiles.firstOrNull { it.id == activeProfileId }
 
   if (!isProviderSelected) {
     Column(
       modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+      if (savedProfiles.isNotEmpty()) {
+        SavedAiSwitcherRow(
+          savedProfiles = savedProfiles,
+          activeProfileId = activeProfileId,
+          onSwitchProfile = onSwitchProfile,
+          onSwitchOffline = onSwitchOffline,
+          onAddOrManage = onOpenProviderTab,
+        )
+      }
+
       Surface(
         shape = RoundedCornerShape(10.dp),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
@@ -245,17 +274,19 @@ private fun AiChatTab(
               modifier = Modifier.size(22.dp),
             )
             Text(
-              "Privacy-First · No AI Key Bundled",
+              if (savedProfiles.isNotEmpty()) "Offline Mode · ${savedProfiles.size} Saved AI${if (savedProfiles.size == 1) "" else "s"} Ready"
+              else "Privacy-First · No AI Key Bundled",
               style = MaterialTheme.typography.titleMedium,
             )
           }
           Text(
-            "EasyDesign works 100% offline with zero accounts, zero bundled APIs, zero trackers, and zero remote credentials. All 2D/3D drafting, Space View clearances, Price Shortlist, PNG/PDF & CAD exports stay private on your device.",
+            "EasyDesign works 100% offline with zero accounts, zero bundled APIs, and zero remote tracking. All 2D/3D drafting, Space View clearances, Price Shortlist, PNG/PDF & CAD exports stay private on your device.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
           Text(
-            "Want optional AI room planning? Add OpenRouter (supports free :free models with your own free key) or another OpenAI-compatible provider.",
+            if (savedProfiles.isNotEmpty()) "Tap any saved AI chip above to resume, or add another provider (Gemini, Claude, OpenRouter, Groq, OpenAI, Custom)."
+            else "Add Google Gemini, Anthropic Claude, OpenRouter (free :free tier), Groq, OpenAI, or a local server using your own key.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -270,7 +301,11 @@ private fun AiChatTab(
       ) {
         Icon(Icons.Default.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
-        Text("Add AI Provider (OpenRouter / Custom)", color = Color.White)
+        Text(
+          if (savedProfiles.isNotEmpty()) "Manage Saved AIs / Add New"
+          else "Add AI (Gemini / Claude / OpenRouter)",
+          color = Color.White,
+        )
       }
 
       OutlinedButton(
@@ -280,7 +315,7 @@ private fun AiChatTab(
       ) {
         Icon(Icons.Default.MenuBook, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
-        Text("View OpenRouter & Provider Guide")
+        Text("View Setup Guide (Gemini, Claude & More)")
       }
     }
     return
@@ -290,48 +325,36 @@ private fun AiChatTab(
     modifier = Modifier.fillMaxWidth().padding(14.dp),
     verticalArrangement = Arrangement.spacedBy(10.dp),
   ) {
-    // Active provider status pill
+    // Quick Saved AI Switcher Row
+    SavedAiSwitcherRow(
+      savedProfiles = savedProfiles,
+      activeProfileId = activeProfileId,
+      onSwitchProfile = onSwitchProfile,
+      onSwitchOffline = onSwitchOffline,
+      onAddOrManage = onOpenProviderTab,
+    )
+
     Row(
       modifier = Modifier.fillMaxWidth(),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-      Surface(
-        onClick = onOpenProviderTab,
+      Text(
+        "Active: ${activeProfile?.effectiveLabel() ?: "${aiConfig.providerType.shortLabel} · ${aiConfig.modelId}"}",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f),
+      )
+      Spacer(Modifier.width(8.dp))
+      FilterChip(
+        selected = showFloatingAiButton,
+        onClick = { onToggleFloatingAiButton(!showFloatingAiButton) },
+        label = { Text(if (showFloatingAiButton) "Bubble On" else "Bubble Off", style = MaterialTheme.typography.labelSmall) },
         shape = RoundedCornerShape(8.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-      ) {
-        Row(
-          modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-          Icon(
-            Icons.Default.Key,
-            contentDescription = null,
-            tint = if (hasUsableConfig) ClearanceGreen else VermilionAccent,
-            modifier = Modifier.size(14.dp),
-          )
-          Text(
-            "${aiConfig.providerType.label} · ${aiConfig.modelId.ifBlank { "No model" }}",
-            style = MaterialTheme.typography.labelSmall,
-          )
-        }
-      }
-      if (!hasUsableConfig) {
-        OutlinedButton(onClick = onOpenManualTab, shape = RoundedCornerShape(8.dp)) {
-          Text("Key Guide", style = MaterialTheme.typography.labelSmall)
-        }
-      } else {
-        FilterChip(
-          selected = showFloatingAiButton,
-          onClick = { onToggleFloatingAiButton(!showFloatingAiButton) },
-          label = { Text(if (showFloatingAiButton) "Bubble On" else "Show Bubble", style = MaterialTheme.typography.labelSmall) },
-          shape = RoundedCornerShape(8.dp),
-          modifier = Modifier.testTag("toggle_floating_ai_chip"),
-        )
-      }
+        modifier = Modifier.heightIn(min = 48.dp).testTag("toggle_floating_ai_chip"),
+      )
     }
 
     if (!hasUsableConfig) {
@@ -346,24 +369,28 @@ private fun AiChatTab(
           horizontalArrangement = Arrangement.SpaceBetween,
         ) {
           Text(
-            "Paste your ${aiConfig.providerType.label} API key in Provider & Key to start chatting.",
+            "Paste your ${aiConfig.providerType.label} API key in My AIs to start chatting.",
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.weight(1f),
           )
           Spacer(Modifier.width(8.dp))
-          OutlinedButton(onClick = onOpenProviderTab, shape = RoundedCornerShape(50)) {
+          OutlinedButton(
+            onClick = onOpenProviderTab,
+            shape = RoundedCornerShape(50),
+            modifier = Modifier.heightIn(min = 48.dp),
+          ) {
             Text("Add Key")
           }
         }
       }
     }
 
-    // Quick Prompt Chips
     val suggestions = listOf(
-      "Design an efficient shop layout with 30\" walkway clearance",
-      "Optimize current layout & fix tight gaps",
-      "Critique furniture placement and door swing clearance",
-      "Generate a cozy bedroom & study layout",
+      "Organize current layout & fix overlaps",
+      "Add display shelf + stool cleanly",
+      "Audit clearances & door swing",
+      "Design efficient shop with 30\" aisle",
+      "Create cozy bedroom & study",
     )
     Row(
       modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -375,36 +402,37 @@ private fun AiChatTab(
           shape = RoundedCornerShape(50),
           color = MaterialTheme.colorScheme.surfaceVariant,
           border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+          modifier = Modifier.heightIn(min = 48.dp),
         ) {
-          Text(
-            s,
-            style = MaterialTheme.typography.labelSmall,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-          )
+          Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(s, style = MaterialTheme.typography.labelSmall)
+          }
         }
       }
     }
 
-    // Chat Transcript
     val chatScrollState = rememberScrollState()
     LaunchedEffect(messages.size, isLoading) {
       chatScrollState.animateScrollTo(chatScrollState.maxValue)
     }
 
     Column(
-      modifier = Modifier.weight(1f, fill = false).heightIn(min = 140.dp, max = 300.dp).verticalScroll(chatScrollState),
+      modifier = Modifier.weight(1f, fill = false).heightIn(min = 120.dp, max = 280.dp).verticalScroll(chatScrollState),
       verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
       if (messages.isEmpty() && !isLoading) {
         Text(
           if (activeProject != null) {
-            "Target space: ${activeProject.name} (${activeProject.objects.size} objects). Ask AI to generate, rearrange, or audit clearances."
+            "Target space: ${activeProject.name} (${activeProject.objects.size} objects). Ask AI to organize, add items, fix overlaps, or audit door clearance."
           } else {
-            "New Space Mode: Describe your shop, bedroom, house, or office and AI will generate your first project layout."
+            "New Space Mode: Describe your shop, bedroom, house, or office and AI will generate your first layout."
           },
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
-          modifier = Modifier.padding(vertical = 12.dp),
+          modifier = Modifier.padding(vertical = 10.dp),
         )
       }
       messages.forEach { msg ->
@@ -423,30 +451,53 @@ private fun AiChatTab(
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            Text(
-              if (msg.isUser) "You" else aiConfig.providerType.label,
-              style = MaterialTheme.typography.labelSmall,
-              color = if (msg.isError) ClearanceRed else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(
+                if (msg.isUser) "You" else (msg.providerLabel ?: aiConfig.providerType.shortLabel),
+                style = MaterialTheme.typography.labelSmall,
+                color = if (msg.isError) ClearanceRed else MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+              if (!msg.isUser && !msg.isError && !msg.layoutHealthNote.isNullOrBlank()) {
+                val hasIssue = msg.layoutHealthNote.contains("overlap", ignoreCase = true) &&
+                  !msg.layoutHealthNote.contains("0 overlaps", ignoreCase = true)
+                Surface(
+                  shape = RoundedCornerShape(50),
+                  color = (if (hasIssue) ClearanceAmber else ClearanceGreen).copy(alpha = 0.14f),
+                ) {
+                  Text(
+                    msg.layoutHealthNote,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (hasIssue) ClearanceAmber else ClearanceGreen,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                  )
+                }
+              }
+            }
             Text(msg.text, style = MaterialTheme.typography.bodySmall)
             val items = msg.suggestedObjects
             if (!items.isNullOrEmpty()) {
               HorizontalDivider()
               Text(
-                "Suggested Plan: ${items.size} items (${items.joinToString { it.name }})",
+                (if (msg.applyMode == AiApplyMode.ADD) "Additions Ready: " else "Suggested Plan: ") +
+                  "${items.size} items (${items.joinToString { it.name }})",
                 style = MaterialTheme.typography.labelSmall,
                 color = ClearanceGreen,
               )
               Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (activeProject != null) {
                   Button(
-                    onClick = { onApplyToActive(items, msg.suggestedRoom) },
+                    onClick = { onApplyToActive(items, msg.suggestedRoom, msg.applyMode) },
                     shape = RoundedCornerShape(50),
                     colors = ButtonDefaults.buttonColors(containerColor = VermilionAccent),
+                    modifier = Modifier.heightIn(min = 48.dp),
                   ) {
                     Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Apply to Room", color = Color.White)
+                    Text(if (msg.applyMode == AiApplyMode.ADD) "Add to Room" else "Apply to Room", color = Color.White)
                   }
                   OutlinedButton(
                     onClick = {
@@ -458,6 +509,7 @@ private fun AiChatTab(
                       )
                     },
                     shape = RoundedCornerShape(50),
+                    modifier = Modifier.heightIn(min = 48.dp),
                   ) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
@@ -475,6 +527,7 @@ private fun AiChatTab(
                     },
                     shape = RoundedCornerShape(50),
                     colors = ButtonDefaults.buttonColors(containerColor = VermilionAccent),
+                    modifier = Modifier.heightIn(min = 48.dp),
                   ) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
@@ -501,8 +554,8 @@ private fun AiChatTab(
             CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = VermilionAccent)
             Column {
               Text(
-                aiLiveStatus?.ifBlank { "Working with ${aiConfig.providerType.label}..." }
-                  ?: "Working with ${aiConfig.providerType.label}...",
+                aiLiveStatus?.ifBlank { "Working with ${aiConfig.providerType.shortLabel}..." }
+                  ?: "Working with ${aiConfig.providerType.shortLabel}...",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurface,
               )
@@ -517,7 +570,6 @@ private fun AiChatTab(
       }
     }
 
-    // Prompt Input Row
     Row(
       modifier = Modifier.fillMaxWidth(),
       verticalAlignment = Alignment.CenterVertically,
@@ -526,7 +578,7 @@ private fun AiChatTab(
       OutlinedTextField(
         value = promptText,
         onValueChange = { promptText = it },
-        placeholder = { Text("Ask AI to plan or optimize...") },
+        placeholder = { Text("Ask AI to organize, add items, or plan...") },
         maxLines = 2,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
         keyboardActions =
@@ -561,346 +613,57 @@ private fun AiChatTab(
   }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AiProviderSettingsTab(
-  aiConfig: AiConfig,
-  freeModels: List<Pair<String, String>>,
-  isLoading: Boolean,
-  testStatus: String?,
-  onUpdateConfig: (AiConfig) -> Unit,
-  onSavedNavigateToPrompt: () -> Unit,
-  onRemoveProvider: () -> Unit,
-  onTestConnection: () -> Unit,
-  onRefreshFreeModels: () -> Unit,
-  onOpenManualTab: () -> Unit,
+private fun SavedAiSwitcherRow(
+  savedProfiles: List<AiProfile>,
+  activeProfileId: String?,
+  onSwitchProfile: (String) -> Unit,
+  onSwitchOffline: () -> Unit,
+  onAddOrManage: () -> Unit,
 ) {
-  val initialProvider =
-    if (aiConfig.isProviderSelected()) aiConfig.providerType else AiProviderType.OPENROUTER_FREE
-  var provider by remember(aiConfig.providerType) { mutableStateOf(initialProvider) }
-  var baseUrl by remember(aiConfig.providerType, aiConfig.baseUrl) {
-    mutableStateOf(
-      if (aiConfig.isProviderSelected()) aiConfig.baseUrl else initialProvider.defaultBaseUrl
-    )
-  }
-  var modelId by remember(aiConfig.providerType, aiConfig.modelId) {
-    mutableStateOf(
-      if (aiConfig.isProviderSelected()) aiConfig.modelId else initialProvider.defaultModel
-    )
-  }
-  // Never display a previously saved API key back inside the text field
-  var apiKey by remember { mutableStateOf("") }
-  var showKey by remember { mutableStateOf(false) }
-  val hasStoredKeyForProvider =
-    aiConfig.isProviderSelected() && provider == aiConfig.providerType && aiConfig.customApiKey.isNotEmpty()
-
-  Column(
-    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
-    verticalArrangement = Arrangement.spacedBy(12.dp),
+  Row(
+    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+    horizontalArrangement = Arrangement.spacedBy(6.dp),
+    verticalAlignment = Alignment.CenterVertically,
   ) {
-    Text(
-      if (aiConfig.isProviderSelected()) "AI Provider Settings" else "Add Optional AI Provider",
-      style = MaterialTheme.typography.titleSmall,
+    FilterChip(
+      selected = activeProfileId == null,
+      onClick = onSwitchOffline,
+      label = { Text("Offline", style = MaterialTheme.typography.labelSmall) },
+      leadingIcon =
+        if (activeProfileId == null) {
+          { Icon(Icons.Default.CloudOff, contentDescription = null, modifier = Modifier.size(14.dp)) }
+        } else null,
+      modifier = Modifier.heightIn(min = 48.dp).testTag("ai_switch_offline"),
     )
-    FlowRow(
-      horizontalArrangement = Arrangement.spacedBy(6.dp),
-      verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-      AiProviderType.selectableProviders().forEach { p ->
-        FilterChip(
-          selected = provider == p,
-          onClick = {
-            provider = p
-            baseUrl = p.defaultBaseUrl
-            if (p.defaultModel.isNotEmpty()) modelId = p.defaultModel
-          },
-          label = { Text(p.label) },
-          modifier = Modifier.testTag("ai_provider_${p.name.lowercase()}"),
-        )
-      }
-    }
-
-    if (provider == AiProviderType.OPENROUTER_FREE) {
-      Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = ClearanceGreen.copy(alpha = 0.08f),
-        border = BorderStroke(1.dp, ClearanceGreen.copy(alpha = 0.35f)),
-      ) {
-        Column(
-          modifier = Modifier.fillMaxWidth().padding(10.dp),
-          verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
+    savedProfiles.forEach { profile ->
+      val selected = profile.id == activeProfileId
+      FilterChip(
+        selected = selected,
+        onClick = { onSwitchProfile(profile.id) },
+        label = {
           Text(
-            "OpenRouter Free Setup (Recommended)",
-            style = MaterialTheme.typography.labelLarge,
-            color = ClearanceGreen,
+            profile.effectiveLabel(),
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
           )
-          Text(
-            "1. Get a free API key at openrouter.ai/keys  2. Paste sk-or-v1-... below  3. Keep openrouter/free (auto-picks live free models) or tap Sync Live List, then Test Connection.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
-      }
-
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-      ) {
-        Text("Free OpenRouter Models", style = MaterialTheme.typography.labelMedium)
-        OutlinedButton(
-          onClick = onRefreshFreeModels,
-          enabled = !isLoading,
-          shape = RoundedCornerShape(50),
-          modifier = Modifier.testTag("ai_refresh_free_models"),
-        ) {
-          Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(14.dp))
-          Spacer(Modifier.width(4.dp))
-          Text("Sync Live List", style = MaterialTheme.typography.labelSmall)
-        }
-      }
-      FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-      ) {
-        freeModels.forEach { (id, label) ->
-          FilterChip(
-            selected = modelId == id,
-            onClick = { modelId = id },
-            label = { Text(label) },
-          )
-        }
-      }
-    }
-
-    OutlinedTextField(
-      value = baseUrl,
-      onValueChange = { baseUrl = it },
-      label = { Text("Chat Completions Endpoint URL") },
-      singleLine = true,
-      modifier = Modifier.fillMaxWidth().testTag("ai_base_url_input"),
-    )
-
-    OutlinedTextField(
-      value = modelId,
-      onValueChange = { modelId = it },
-      label = { Text("Model ID (e.g. openrouter/free)") },
-      singleLine = true,
-      modifier = Modifier.fillMaxWidth().testTag("ai_model_input"),
-    )
-
-    OutlinedTextField(
-      value = apiKey,
-      onValueChange = { apiKey = it },
-      label = {
-        Text(
-          if (provider == AiProviderType.OPENROUTER_FREE) "OpenRouter API Key (sk-or-v1-...)"
-          else "${provider.label} API Key"
-        )
-      },
-      placeholder = {
-        if (hasStoredKeyForProvider) {
-          Text("Key saved locally — paste new to replace")
-        }
-      },
-      singleLine = true,
-      visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
-      trailingIcon = {
-        IconButton(onClick = { showKey = !showKey }) {
-          Icon(
-            if (showKey) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-            contentDescription = "Toggle key visibility",
-          )
-        }
-      },
-      modifier = Modifier.fillMaxWidth().testTag("ai_api_key_input"),
-    )
-
-    if (hasStoredKeyForProvider) {
-      Text(
-        "API key stored privately on device. Input clears automatically after saving.",
-        style = MaterialTheme.typography.bodySmall,
-        color = ClearanceGreen,
-        modifier = Modifier.testTag("ai_key_saved_hint"),
+        },
+        leadingIcon =
+          if (selected) {
+            { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp)) }
+          } else null,
+        modifier = Modifier.heightIn(min = 48.dp).testTag("ai_switch_${profile.id}"),
       )
     }
-
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-      Button(
-        onClick = {
-          val resolvedKey =
-            apiKey.trim().ifEmpty {
-              if (provider == aiConfig.providerType) aiConfig.customApiKey else ""
-            }
-          onUpdateConfig(
-            AiConfig(
-              providerType = provider,
-              baseUrl = baseUrl.trim(),
-              modelId = modelId.trim(),
-              customApiKey = resolvedKey,
-            )
-          )
-          apiKey = ""
-          onSavedNavigateToPrompt()
-        },
-        modifier = Modifier.weight(1f).testTag("ai_save_config_button"),
-      ) {
-        Text("Save Provider")
-      }
-      OutlinedButton(
-        onClick = {
-          val resolvedKey =
-            apiKey.trim().ifEmpty {
-              if (provider == aiConfig.providerType) aiConfig.customApiKey else ""
-            }
-          onUpdateConfig(
-            AiConfig(
-              providerType = provider,
-              baseUrl = baseUrl.trim(),
-              modelId = modelId.trim(),
-              customApiKey = resolvedKey,
-            )
-          )
-          apiKey = ""
-          onTestConnection()
-        },
-        enabled = !isLoading,
-        modifier = Modifier.weight(1f).testTag("ai_test_connection_button"),
-      ) {
-        Text(if (isLoading) "Testing..." else "Test Connection")
-      }
-    }
-
-    if (aiConfig.isProviderSelected()) {
-      OutlinedButton(
-        onClick = {
-          apiKey = ""
-          onRemoveProvider()
-        },
-        modifier = Modifier.fillMaxWidth().testTag("ai_remove_provider_button"),
-      ) {
-        Icon(
-          Icons.Default.DeleteOutline,
-          contentDescription = null,
-          tint = ClearanceRed,
-          modifier = Modifier.size(16.dp),
-        )
-        Spacer(Modifier.width(6.dp))
-        Text("Remove AI Provider & Use Offline", color = ClearanceRed)
-      }
-    }
-
-    testStatus?.let { status ->
-      val isOk = status.startsWith("OK:")
-      Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = (if (isOk) ClearanceGreen else ClearanceRed).copy(alpha = 0.12f),
-        border = BorderStroke(1.dp, (if (isOk) ClearanceGreen else ClearanceRed).copy(alpha = 0.4f)),
-      ) {
-        Text(
-          status,
-          style = MaterialTheme.typography.bodySmall,
-          color = if (isOk) ClearanceGreen else ClearanceRed,
-          modifier = Modifier.fillMaxWidth().padding(10.dp),
-        )
-      }
-    }
-
     OutlinedButton(
-      onClick = onOpenManualTab,
-      modifier = Modifier.fillMaxWidth(),
+      onClick = onAddOrManage,
+      shape = RoundedCornerShape(50),
+      modifier = Modifier.heightIn(min = 48.dp).testTag("ai_switcher_add_button"),
     ) {
-      Icon(Icons.Default.MenuBook, contentDescription = null, modifier = Modifier.size(16.dp))
-      Spacer(Modifier.width(6.dp))
-      Text("Read Full Provider & API Key Manual")
-    }
-  }
-}
-
-@Composable
-private fun AiManualTab(
-  onOpenProviderTab: () -> Unit,
-  onSelectPreset: (AiProviderType) -> Unit,
-) {
-  Column(
-    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
-    verticalArrangement = Arrangement.spacedBy(12.dp),
-  ) {
-    ManualCard(
-      title = "1. 100% Offline-First & Zero Bundled Credentials",
-      body = """
-        EasyDesign ships with no developer API keys, no Firebase dependencies, and no remote tracking:
-        • Every core tool (2D/3D floor plans, Space View, Price Shortlist, PNG/PDF & CAD exports, AES-256 Vault) works completely offline.
-        • AI Space Architect stays disabled until you explicitly add your own AI provider.
-      """.trimIndent(),
-    )
-
-    ManualCard(
-      title = "2. OpenRouter Free Tier Setup (Recommended)",
-      body = """
-        OpenRouter gives free access to multiple models via one key:
-        • Visit openrouter.ai/keys and generate an API key (sk-or-v1-...).
-        • Endpoint: https://openrouter.ai/api/v1/chat/completions
-        • Default Model: openrouter/free (auto-routes to an active free model; or tap Sync Live List to pick Gemma 4 / Nemotron / GLM :free models).
-      """.trimIndent(),
-    )
-
-    ManualCard(
-      title = "3. Groq, OpenAI, Together AI & Local Ollama",
-      body = """
-        • Groq: https://api.groq.com/openai/v1/chat/completions (llama-3.3-70b-versatile)
-        • OpenAI: https://api.openai.com/v1/chat/completions (gpt-4o-mini)
-        • Together AI: https://api.together.xyz/v1/chat/completions
-        • Local / Self-Hosted (Ollama / LM Studio): http://10.0.2.2:11434/v1/chat/completions (no key needed)
-        Tap any preset below to pre-fill URL & model:
-      """.trimIndent(),
-    )
-
-    Row(
-      modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-      horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-      AiProviderType.selectableProviders().forEach { preset ->
-        OutlinedButton(onClick = { onSelectPreset(preset) }, shape = RoundedCornerShape(50)) {
-          Text("Use ${preset.label}")
-        }
-      }
-    }
-
-    ManualCard(
-      title = "4. Key Storage, Removal & HTTP Error Codes",
-      body = """
-        • Keys you enter are saved only in private on-device SharedPreferences, excluded from workspace exports, and deleted when you tap "Remove AI Provider".
-        • HTTP 401: Key is missing, invalid, or revoked.
-        • HTTP 402: Selected model requires credits — choose openrouter/free or another :free model.
-        • HTTP 404: Verify endpoint ends with /chat/completions and Model ID is exact.
-        • HTTP 429: Free tier rate limit busy — retry in a few seconds or switch to openrouter/free.
-      """.trimIndent(),
-    )
-
-    Button(onClick = onOpenProviderTab, modifier = Modifier.fillMaxWidth()) {
-      Text("Add / Configure AI Provider")
-    }
-  }
-}
-
-@Composable
-private fun ManualCard(title: String, body: String) {
-  Surface(
-    shape = RoundedCornerShape(12.dp),
-    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-  ) {
-    Column(
-      modifier = Modifier.fillMaxWidth().padding(12.dp),
-      verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-      Text(title, style = MaterialTheme.typography.titleSmall)
-      Text(body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+      Icon(Icons.Default.Add, contentDescription = "Add AI", modifier = Modifier.size(14.dp))
+      Spacer(Modifier.width(4.dp))
+      Text("Add", style = MaterialTheme.typography.labelSmall)
     }
   }
 }

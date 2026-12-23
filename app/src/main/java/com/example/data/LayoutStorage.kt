@@ -7,6 +7,7 @@ import android.provider.DocumentsContract
 import com.example.BuildConfig
 import com.example.domain.GeometryEngine
 import com.example.model.AiConfig
+import com.example.model.AiProfile
 import com.example.model.AiProviderType
 import com.example.model.AppScreen
 import com.example.model.AutoBackupConfig
@@ -60,7 +61,100 @@ class LayoutStorage(private val context: Context) {
     prefs.edit().putString(KEY_STATE_JSON, json).apply()
   }
 
-  fun loadAiConfig(): AiConfig {
+  fun loadAiProfiles(): List<AiProfile> {
+    val rawJson = prefs.getString(KEY_AI_PROFILES_JSON, null)
+    if (!rawJson.isNullOrBlank()) {
+      val parsed =
+        runCatching {
+          val arr = JSONArray(rawJson)
+          buildList {
+            for (i in 0 until arr.length()) {
+              val o = arr.optJSONObject(i) ?: continue
+              val rawProvider = o.optString("providerType", "")
+              val provider = runCatching { AiProviderType.valueOf(rawProvider) }.getOrNull() ?: continue
+              if (provider == AiProviderType.NONE) continue
+              val testState =
+                when {
+                  o.isNull("lastTestOk") || !o.has("lastTestOk") -> null
+                  else -> o.optBoolean("lastTestOk")
+                }
+              add(
+                AiProfile(
+                  id = o.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
+                  displayName = o.optString("displayName", ""),
+                  providerType = provider,
+                  baseUrl = o.optString("baseUrl", provider.defaultBaseUrl).ifBlank { provider.defaultBaseUrl },
+                  modelId = o.optString("modelId", provider.defaultModel).ifBlank { provider.defaultModel },
+                  customApiKey = o.optString("customApiKey", ""),
+                  lastTestOk = testState,
+                  lastTestNote = o.optString("lastTestNote", ""),
+                )
+              )
+            }
+          }
+        }.getOrDefault(emptyList())
+      if (parsed.isNotEmpty()) return parsed
+    }
+
+    // Seamless migration from legacy single-provider storage
+    val legacy = loadLegacySingleAiConfig()
+    return if (legacy.isProviderSelected()) {
+      listOf(AiProfile.fromAiConfig(legacy, id = "legacy_migrated"))
+    } else {
+      emptyList()
+    }
+  }
+
+  fun loadActiveAiProfileId(): String? {
+    if (prefs.contains(KEY_AI_ACTIVE_PROFILE_ID)) {
+      return prefs.getString(KEY_AI_ACTIVE_PROFILE_ID, null)?.takeIf { it.isNotBlank() }
+    }
+    val legacy = loadLegacySingleAiConfig()
+    return if (legacy.isProviderSelected()) "legacy_migrated" else null
+  }
+
+  fun saveAiProfiles(profiles: List<AiProfile>, activeProfileId: String?) {
+    val cleanProfiles = profiles.filter { it.providerType != AiProviderType.NONE }
+    val arr = JSONArray()
+    for (p in cleanProfiles) {
+      arr.put(
+        JSONObject().apply {
+          put("id", p.id)
+          put("displayName", p.displayName.trim())
+          put("providerType", p.providerType.name)
+          put("baseUrl", p.baseUrl.trim())
+          put("modelId", p.modelId.trim())
+          put("customApiKey", p.customApiKey)
+          if (p.lastTestOk != null) put("lastTestOk", p.lastTestOk)
+          put("lastTestNote", p.lastTestNote)
+        }
+      )
+    }
+    val activeProfile = cleanProfiles.firstOrNull { it.id == activeProfileId }
+    val editor =
+      prefs
+        .edit()
+        .putString(KEY_AI_PROFILES_JSON, arr.toString())
+        .putString(KEY_AI_ACTIVE_PROFILE_ID, activeProfile?.id ?: "")
+    if (activeProfile != null) {
+      editor
+        .putBoolean(KEY_AI_USER_CHOSEN, true)
+        .putString(KEY_AI_PROVIDER, activeProfile.providerType.name)
+        .putString(KEY_AI_BASE_URL, activeProfile.baseUrl)
+        .putString(KEY_AI_MODEL, activeProfile.modelId)
+        .putString(KEY_AI_KEY, activeProfile.customApiKey)
+    } else {
+      editor
+        .remove(KEY_AI_USER_CHOSEN)
+        .remove(KEY_AI_PROVIDER)
+        .remove(KEY_AI_BASE_URL)
+        .remove(KEY_AI_MODEL)
+        .remove(KEY_AI_KEY)
+    }
+    editor.apply()
+  }
+
+  private fun loadLegacySingleAiConfig(): AiConfig {
     val userChosen = prefs.getBoolean(KEY_AI_USER_CHOSEN, false)
     if (!userChosen) {
       return AiConfig()
@@ -86,24 +180,44 @@ class LayoutStorage(private val context: Context) {
     )
   }
 
+  fun loadAiConfig(): AiConfig {
+    val profiles = loadAiProfiles()
+    val activeId = loadActiveAiProfileId()
+    val active = profiles.firstOrNull { it.id == activeId }
+    if (active != null) return active.toAiConfig()
+    if (prefs.contains(KEY_AI_ACTIVE_PROFILE_ID)) return AiConfig()
+    return loadLegacySingleAiConfig()
+  }
+
   fun saveAiConfig(config: AiConfig) {
     if (config.providerType == AiProviderType.NONE) {
       clearAiConfig()
       return
     }
-    prefs
-      .edit()
-      .putBoolean(KEY_AI_USER_CHOSEN, true)
-      .putString(KEY_AI_PROVIDER, config.providerType.name)
-      .putString(KEY_AI_BASE_URL, config.baseUrl)
-      .putString(KEY_AI_MODEL, config.modelId)
-      .putString(KEY_AI_KEY, config.customApiKey)
-      .apply()
+    val profiles = loadAiProfiles().toMutableList()
+    val existingIdx =
+      profiles.indexOfFirst {
+        it.providerType == config.providerType && it.modelId == config.modelId
+      }
+    val updated =
+      if (existingIdx >= 0) {
+        val prev = profiles[existingIdx]
+        val next = prev.copy(baseUrl = config.baseUrl, modelId = config.modelId, customApiKey = config.customApiKey)
+        profiles[existingIdx] = next
+        next
+      } else {
+        val created = AiProfile.fromAiConfig(config)
+        profiles.add(created)
+        created
+      }
+    saveAiProfiles(profiles, updated.id)
   }
 
   fun clearAiConfig() {
     prefs
       .edit()
+      .remove(KEY_AI_PROFILES_JSON)
+      .remove(KEY_AI_ACTIVE_PROFILE_ID)
       .remove(KEY_AI_USER_CHOSEN)
       .remove(KEY_AI_PROVIDER)
       .remove(KEY_AI_BASE_URL)
@@ -695,6 +809,8 @@ class LayoutStorage(private val context: Context) {
     private const val KEY_AI_MODEL = "ai_model_id"
     private const val KEY_AI_KEY = "ai_custom_key"
     private const val KEY_AI_USER_CHOSEN = "ai_user_chosen_provider"
+    private const val KEY_AI_PROFILES_JSON = "ai_saved_profiles_v1"
+    private const val KEY_AI_ACTIVE_PROFILE_ID = "ai_active_profile_id_v1"
     private const val KEY_BACKUP_ENCRYPT_DEFAULT = "backup_encrypt_default"
     private const val KEY_AUTO_BACKUP_ENABLED = "auto_backup_enabled"
     private const val KEY_AUTO_BACKUP_INTERVAL = "auto_backup_interval_min"

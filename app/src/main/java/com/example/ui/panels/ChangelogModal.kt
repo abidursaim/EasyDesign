@@ -29,7 +29,18 @@ fun ChangelogDialog(onDismiss: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
         VersionNoteCard(
-          version = "v1.7.0 (Current)",
+          version = "v1.8.0 (Current)",
+          date = "2026-12-23",
+          bullets =
+            listOf(
+              "Native Google Gemini & Anthropic Claude APIs: added direct Gemini (x-goog-api-key header, thought-part filtering) and Claude (x-api-key & anthropic-version headers, thinking-block filtering) support with recommended model presets and setup guides.",
+              "Saved AIs Manager & Quick Switcher: save multiple named AI profiles, test each connection, edit or delete profiles, switch instantly from the Architect tab, or pause to Offline Mode without losing saved keys.",
+              "Layout-Aware AI Architect & Multi-Turn Context: sends wall coordinates, door keep-clear zone, rotated object sizes, existing prices/colors, live overlap/walkway warnings, and recent conversation history.",
+              "Automatic Overlap & Doorway Resolution: parsed AI plans auto-resolve overlapping floor items and doorway intrusions, preserve existing prices/colors on matching items, support Add vs Replace modes, and display a layout health badge.",
+            ),
+        )
+        VersionNoteCard(
+          version = "v1.7.0",
           date = "2026-12-22",
           bullets =
             listOf(

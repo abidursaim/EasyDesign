@@ -5,6 +5,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ---
 
+## [1.8.0] - 2026-12-23
+
+### Added & Changed
+- **Native Google Gemini & Anthropic Claude APIs:** Added direct REST support for **Google Gemini** (`x-goog-api-key` header, `gemini-2.5-flash` / `gemini-2.5-pro` / `gemini-2.0-flash`, thought-part filtering) and **Anthropic Claude** (`x-api-key` + `anthropic-version: 2023-06-01`, `claude-sonnet-4-20250514` / `claude-3-7-sonnet-20250219` / `claude-3-5-haiku-20241022`, thinking-block filtering) alongside OpenRouter, Groq, OpenAI, Together AI, and local servers.
+- **Saved AIs Manager & Quick Switcher:** Save, nickname, test, edit, and delete multiple AI provider profiles privately on device (never exported in backups). Switch instantly between saved AIs from the **Architect** tab or pause into **Offline Mode** without deleting stored profiles or keys.
+- **Layout-Aware AI Prompting & Multi-Turn Memory:** Forwarded recent non-error conversation turns plus structured room briefs containing exact wall coordinates, door swing `KEEP_CLEAR` rectangle, rotated effective footprints, existing item prices/colors, free space percentage, and explicit overlap/tight-gap warnings.
+- **Automatic Overlap & Doorway Resolution (`AiLayoutOrganizer`):** Parsed AI layouts now preserve prices/colors on matching item names, support **`mode: "add"`** merging vs **`mode: "replace"`**, clamp to room bounds, relocate colliding floor items and doorway intrusions automatically, and show a live layout health badge (e.g., `0 overlaps · 58% free`) on each AI plan card.
+
+---
+
 ## [1.7.0] - 2026-12-22
 
 ### Added & Changed
